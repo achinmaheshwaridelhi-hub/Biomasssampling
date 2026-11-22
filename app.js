@@ -1156,7 +1156,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!code) return;
         try {
             const plainId = await processScannedCode(code);
-            if (window.mixLocked && window.mixLocked()) { alert('The Mixing scan is locked. Scan the seals of the samples received in the Composite seals tab and press Start mixing first.'); return; }
+            if (window.mixSealFlow && !(await window.mixSealFlow.before(plainId))) return;
             const res = await window.BiomassAPI.mixingScan(plainId);
             if (!res || !res.success) {
                 showMixFeedback('error', `<div style="font-weight:800;">${esc((res && res.message) || 'Scan could not be recorded')}</div>` +
@@ -1306,18 +1306,21 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!dateEl) return;
         const today = window.BiomassAPI.todayIST();
         const shift = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
-        dateEl.max = today;
+        const toEl = document.getElementById('dayreport-to');
+        dateEl.max = today; if (toEl) toEl.max = today;
         if (!dateEl.value) dateEl.value = today;
+        if (toEl && !toEl.value) toEl.value = today;
         const bToday = document.getElementById('btn-dayreport-today'), bYest = document.getElementById('btn-dayreport-yesterday');
         // the chosen day is highlighted so a click is always visible
         const paint = () => {
             const t = window.BiomassAPI.todayIST();
-            [[bToday, t], [bYest, shift(t, -1)]].forEach(([b, d]) => { b.classList.toggle('btn-primary', dateEl.value === d); b.classList.toggle('btn-secondary', dateEl.value !== d); });
+            [[bToday, t], [bYest, shift(t, -1)]].forEach(([b, d]) => { const on = dateEl.value === d && (!toEl || toEl.value === d); b.classList.toggle('btn-primary', on); b.classList.toggle('btn-secondary', !on); });
         };
-        const pick = (d) => { dateEl.value = d; dateEl.dispatchEvent(new Event('input', { bubbles: true })); dateEl.dispatchEvent(new Event('change', { bubbles: true })); paint(); };
+        const pick = (d) => { dateEl.value = d; if (toEl) toEl.value = d; dateEl.dispatchEvent(new Event('input', { bubbles: true })); dateEl.dispatchEvent(new Event('change', { bubbles: true })); paint(); };
         bToday.onclick = () => pick(window.BiomassAPI.todayIST());
         bYest.onclick = () => pick(shift(window.BiomassAPI.todayIST(), -1));
-        dateEl.addEventListener('change', paint);
+        dateEl.addEventListener('change', () => { if (toEl && (toEl.value < dateEl.value)) toEl.value = dateEl.value; paint(); });
+        if (toEl) toEl.addEventListener('change', () => { if (toEl.value < dateEl.value) dateEl.value = toEl.value; paint(); });
         paint();
         document.getElementById('btn-dayreport-summary').onclick = () => openDayReportPdf('summary');
         document.getElementById('btn-dayreport-details').onclick = () => openDayReportPdf('details');
@@ -1326,11 +1329,14 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function openDayReportPdf(kind) {
         const date = document.getElementById('dayreport-date').value || window.BiomassAPI.todayIST();
+        const dateTo = (document.getElementById('dayreport-to') || {}).value || date;
+        if (dateTo < date) { alert('The To date is before the From date.'); return; }
+        const rangeTxt = date === dateTo ? dmy(date) : dmy(date) + ' to ' + dmy(dateTo);
         const note = document.getElementById('dayreport-note');
         const modal = document.getElementById('dayreport-pw-modal');
         const pw = document.getElementById('dayreport-pw'), msg = document.getElementById('dayreport-pw-msg'), send = document.getElementById('btn-dayreport-pw-send');
         const KIND_TXT = { summary: 'Summary report (PDF)', details: 'Truck-wise details (PDF)', excel: 'Summary + truck-wise details (one Excel file)' };
-        document.getElementById('dayreport-pw-what').textContent = KIND_TXT[kind] + ' for ' + dmy(date);
+        document.getElementById('dayreport-pw-what').textContent = KIND_TXT[kind] + ' for ' + rangeTxt;
         pw.value = ''; msg.textContent = ''; send.disabled = true;
         modal.style.display = 'flex';
         pw.focus();
@@ -1341,19 +1347,20 @@ document.addEventListener('DOMContentLoaded', function() {
             const password = pw.value;
             send.disabled = true; msg.style.color = ''; msg.textContent = 'Checking...';
             try {
-                const res = await window.BiomassAPI.getDayReport(date, password);
+                const res = await window.BiomassAPI.getDayReport(date, password, dateTo);
+                if (res && res.success !== false) res.dateTxt = rangeTxt;
                 if (!res || res.success === false) { msg.style.color = '#ef4444'; msg.textContent = (res && res.message) || 'The report was not opened.'; pw.value = ''; pw.focus(); return; }
-                if (!(res.rows || []).length) { msg.style.color = '#f59e0b'; msg.textContent = `No trucks were registered on ${dmy(res.date)}.`; send.disabled = false; return; }
+                if (!(res.rows || []).length) { msg.style.color = '#f59e0b'; msg.textContent = `No trucks were registered on ${rangeTxt}.`; send.disabled = false; return; }
                 msg.textContent = 'Creating the file...';
                 const bytes = kind === 'summary' ? await buildDaySummaryPdf(res, password) : (kind === 'excel' ? await buildDayExcel(res, password) : await buildDayDetailsPdf(res, password));
                 const url = URL.createObjectURL(new Blob([bytes], { type: kind === 'excel' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/pdf' }));
                 const link = document.createElement('a');
-                link.href = url; link.download = kind === 'excel' ? `Unloading_Report_${compactDate(res.date)}.xlsx` : `${kind === 'summary' ? 'Unloading_Summary' : 'Truck_Details'}_${compactDate(res.date)}.pdf`;
+                link.href = url; link.download = kind === 'excel' ? `Unloading_Report_${compactDate(res.date)}${dateTo !== date ? '_to_' + compactDate(dateTo) : ''}.xlsx` : `${kind === 'summary' ? 'Unloading_Summary' : 'Truck_Details'}_${compactDate(res.date)}${dateTo !== date ? '_to_' + compactDate(dateTo) : ''}.pdf`;
                 document.body.appendChild(link); link.click(); document.body.removeChild(link);
                 setTimeout(() => URL.revokeObjectURL(url), 4000);
                 pw.value = ''; modal.style.display = 'none';
                 note.style.color = '#10b981';
-                note.textContent = `${KIND_TXT[kind]} for ${dmy(res.date)} downloaded (${res.rows.length} truck(s)). Open it with the same action password.`;
+                note.textContent = `${KIND_TXT[kind]} for ${rangeTxt} downloaded (${res.rows.length} truck(s)). Open it with the same action password.`;
             } catch (err) {
                 msg.style.color = '#f59e0b'; msg.textContent = '⏰ ' + (err.message || String(err)); send.disabled = pw.value.length === 0;
             }
@@ -1554,7 +1561,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const f2 = (kg) => mt(kg).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         const f3 = (kg) => mt(kg).toLocaleString('en-IN', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
         const GREEN = '#2E7D32', RED = '#C62828', PURPLE = '#6A1B9A', BLUE = '#1565C0';
-        const d = newReportDoc('BIOMASS RECEIPT & UNLOADING REPORT', dmy(res.date), 'PLANT SUMMARY  —  Unloading Department', res.generated_at || '');
+        const d = newReportDoc('BIOMASS RECEIPT & UNLOADING REPORT', (res.dateTxt || dmy(res.date)), 'PLANT SUMMARY  —  Unloading Department', res.generated_at || '');
         d.header(true);
         const avg = T.unloaded ? T.kg / T.unloaded : 0;
         d.tiles([
@@ -1660,7 +1667,7 @@ document.addEventListener('DOMContentLoaded', function() {
         let r = 1;
         sh.getRow(r).height = 34;
         put(r, 1, COLS - 3, 'BIOMASS RECEIPT & UNLOADING REPORT', { size: 20, bold: true, color: 'FFFFFFFF', fill: NAVY, h: 'left' });
-        put(r, COLS - 2, COLS, 'DATE: ' + dmy(res.date), { size: 13, bold: true, color: 'FFFFFFFF', fill: NAVY, h: 'right' });
+        put(r, COLS - 2, COLS, 'DATE: ' + (res.dateTxt || dmy(res.date)), { size: 13, bold: true, color: 'FFFFFFFF', fill: NAVY, h: 'right' });
         r++; sh.getRow(r).height = 22;
         put(r, 1, COLS - 3, 'PLANT SUMMARY  —  Unloading Department', { size: 12, bold: true, color: 'FFFFFFFF', fill: MID, h: 'left' });
         put(r, COLS - 2, COLS, 'Generated: ' + (res.generated_at || '') + ' IST', { size: 9, color: 'FFFFFFFF', fill: MID, h: 'right' });
@@ -1743,14 +1750,14 @@ document.addEventListener('DOMContentLoaded', function() {
         put(r, 1, COLS, 'Notes: Net quantity = final weighbridge net weight (gross − tare) of trucks that were approved and unloaded. Rejected trucks are listed with the weight recorded for them and are not part of the unloaded quantity. ' +
             'A vendor that supplied under more than one lot is shown once, with the lot-wise split. Prepared from the unloading department records; laboratory results are not part of the summary sheet.', { size: 9, italic: true, color: 'FF6B7280', h: 'left' });
         sh.pageSetup = { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, horizontalCentered: true, margins: { left: 0.35, right: 0.35, top: 0.45, bottom: 0.5, header: 0.2, footer: 0.25 } };
-        sh.headerFooter = { oddFooter: '&LBiomass Receipt && Unloading Report ' + dmy(res.date) + ' - Confidential&RPage &P of &N' };
+        sh.headerFooter = { oddFooter: '&LBiomass Receipt && Unloading Report ' + (res.dateTxt || dmy(res.date)) + ' - Confidential&RPage &P of &N' };
 
         // ---------------- sheet 2: truck-wise details
         const sd = wb.addWorksheet('Truck-wise details', { views: [{ state: 'frozen', ySplit: 4 }] });
         const cols = [['S.No.', 7], ['Truck No.', 15], ['Vendor', 34], ['Lot', 10], ['PO No.', 14], ['Gross Wt (kg)', 14], ['Tare Wt (kg)', 14], ['Net Wt (kg)', 14], ['Net Wt (MT)', 12],
                       ['Moisture %', 11], ['TM %', 10], ['ARB GCV (kcal/kg)', 14], ['Fineness %', 11], ['ARB Ash %', 10], ['ARB Sulphur % (Lot-4)', 13], ['ARB VM % (Lot-4)', 12], ['GCV / Ash from', 16], ['Result', 22]];
         sd.mergeCells(1, 1, 1, cols.length);
-        Object.assign(sd.getCell(1, 1), { value: `Biomass Procurement — Truck-wise details for ${dmy(res.date)}` });
+        Object.assign(sd.getCell(1, 1), { value: `Biomass Procurement — Truck-wise details for ${(res.dateTxt || dmy(res.date))}` });
         sd.getCell(1, 1).font = { bold: true, size: 16, color: { argb: 'FFFFFFFF' } }; sd.getCell(1, 1).alignment = { vertical: 'middle', horizontal: 'center' };
         sd.getRow(1).height = 28; for (let c = 1; c <= cols.length; c++) sd.getCell(1, c).fill = fill('FF059669');
         sd.mergeCells(2, 1, 2, cols.length);
@@ -1797,7 +1804,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // ================= UNLOADING: TRUCK-WISE DETAILS (every truck, weights and test results) =================
     async function buildDayDetailsPdf(res, password) {
         const rows = res.rows;
-        const d = newReportDoc('BIOMASS DAILY REPORT — TRUCK-WISE DETAILS', dmy(res.date), rows.length + ' truck(s)  •  weights in kg  •  results as recorded', res.generated_at || '');
+        const d = newReportDoc('BIOMASS DAILY REPORT — TRUCK-WISE DETAILS', (res.dateTxt || dmy(res.date)), rows.length + ' truck(s)  •  weights in kg  •  results as recorded', res.generated_at || '');
         d.header(true);
         const fx = (v, n) => (v === null || v === undefined || v === '') ? null : Number(v).toFixed(n);
         const wt = (v) => Number(v) > 0 ? Number(v).toLocaleString('en-IN', { maximumFractionDigits: 3 }) : '-';
@@ -1809,7 +1816,7 @@ document.addEventListener('DOMContentLoaded', function() {
             const rej = r.acceptance_status === 'REJECTED' || r.acceptance_status === 'CANCELLED';
             const cell = (v, n) => { const s = fx(v, n); return s !== null ? s : (rej ? { t: 'N/A', color: RED } : { t: 'Pend.', color: AMBER }); };
             const l4 = isLot4(r.lot);
-            return [String(i + 1), { t: r.truck_reg_number, bold: true }, r.company_name, lotLabel(r.lot) + ' / ' + (r.po_number || '-'),
+            return [String(i + 1), { t: r.truck_reg_number + (res.date_to && res.date_to !== res.date && r.entry_date ? ' ' + dmy(r.entry_date) : ''), bold: true }, r.company_name, lotLabel(r.lot) + ' / ' + (r.po_number || '-'),
                 wt(r.gross_weight), wt(r.tare_weight), { t: wt(r.net_weight), bold: true },
                 cell(r.moisture_pct, 2), cell(r.tm, 2), cell(r.gcv, 0), cell(r.fineness_value, 2), cell(r.ash, 2), l4 ? cell(r.sulphur, 2) : '-', l4 ? cell(r.vm, 2) : '-', r.gcv_source || '-',
                 r.acceptance_status === 'CANCELLED' ? { t: 'QR CANCELLED' + (r.cancel_reason ? ': ' + r.cancel_reason : ''), color: RED, bold: true } : { t: r.acceptance_status, bold: true, color: rej ? RED : r.acceptance_status === 'ACCEPTED' ? GREEN : AMBER }];
@@ -3153,6 +3160,33 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     // Read-back dialog shown before a truck is saved; resolves true only when the operator presses the confirm button
+    // Entry desk: the truck number and supplier are typed a second time (first entry hidden); any difference clears both fields
+    function retypeVerify(truck, company, po) {
+        return new Promise((resolve) => {
+            const modal = document.getElementById('regretype-modal'), t = document.getElementById('regretype-truck'), c = document.getElementById('regretype-company');
+            const msg = document.getElementById('regretype-msg'), ok = document.getElementById('btn-regretype-ok'), cancel = document.getElementById('btn-regretype-cancel');
+            const alnum = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+            const done = (v) => { modal.style.display = 'none'; t.value = ''; c.value = ''; ok.onclick = null; cancel.onclick = null; modal.onkeydown = null; resolve(v); };
+            t.value = ''; c.value = ''; msg.textContent = '';
+            ok.onclick = () => {
+                const truckOk = alnum(t.value) !== '' && alnum(t.value) === alnum(truck);
+                const typed = c.value.trim();
+                const compOk = typed !== '' && (normName(typed).replace(/\s+/g, '') === normName(company).replace(/\s+/g, '') || (po && alnum(typed) === alnum(po)));
+                if (truckOk && compOk) { done(true); return; }
+                done(false);
+                ['reg-vehicle', 'reg-company'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+                const lot = document.getElementById('reg-lot'); if (lot) lot.value = '';
+                updateVendorInfo();
+                alert('The two entries do not match' + (!truckOk && !compOk ? ' (truck number and supplier)' : !truckOk ? ' (truck number)' : ' (supplier)') + '.\n\nNothing was saved. The truck number and the supplier have been cleared: please enter them again from the start.');
+                const el = document.getElementById('reg-company'); if (el) el.focus();
+            };
+            cancel.onclick = () => { done(false); ['reg-vehicle', 'reg-company'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; }); updateVendorInfo(); };
+            modal.onkeydown = (e) => { if (e.key === 'Enter' && !e.defaultPrevented) { e.preventDefault(); ok.click(); } };
+            modal.style.display = 'flex';
+            t.focus();
+        });
+    }
+
     function confirmRegistrationDetails(data, isNewSupplier) {
         return new Promise((resolve) => {
             const modal = document.getElementById('regconfirm-modal'), rows = document.getElementById('regconfirm-rows'), warn = document.getElementById('regconfirm-warn');
@@ -3279,6 +3313,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 tare_weight: 0,
                 photo_url: capturedPhotoBase64
             };
+
+            // Typed twice: the truck number and the supplier are entered again with the first entry hidden
+            if (!(await retypeVerify(data.truck_reg_number, data.company_name, data.po_number))) return;
 
             // Second look before anything is saved: the operator reads the details back and confirms
             if (!(await confirmRegistrationDetails(data, vend.kind === 'new'))) return;
@@ -4153,7 +4190,7 @@ document.addEventListener('DOMContentLoaded', function() {
             document.getElementById('summary-avg-moisture').textContent = report.summary.avg_moisture !== null ? `${report.summary.avg_moisture}%` : 'Pending';
             document.getElementById('summary-avg-fineness').textContent = report.summary.avg_fineness !== null ? `${report.summary.avg_fineness}%` : 'Pending';
             
-            document.getElementById('summary-avg-moisture').textContent = report.summary.tm !== null ? `${report.summary.tm}%` : 'Pending';       // Moisture = TM
+            document.getElementById('summary-avg-moisture').textContent = report.summary.ad_moisture !== null && report.summary.ad_moisture !== undefined ? `${report.summary.ad_moisture}%` : 'Pending';       // AD Moisture
             const gcvVal = report.summary.avg_gcv !== null ? `${report.summary.avg_gcv} kcal` : 'Pending';
             const ashVal = report.summary.avg_ash !== null ? `${report.summary.avg_ash}%` : 'Pending';
             document.getElementById('summary-avg-composite').textContent = `${gcvVal} / ${ashVal}` + (report.summary.has_lot4 && report.summary.avg_sulphur !== null ? `  |  S ${report.summary.avg_sulphur}% / VM ${report.summary.avg_vm}%` : '');
@@ -4192,7 +4229,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     <td style="font-weight: 500;">${row.fineness_value !== null ? row.fineness_value + '%' : '<span class="badge badge-pending">Pending</span>'}</td>
                     <td>${acceptanceBadge}</td>
                     <td><span class="badge badge-referee" style="font-weight: bold;">${row.mixing_group_code || 'N/A'}</span></td>
-                    <td style="font-weight: 500;">${row.tm !== null && row.tm !== undefined ? row.tm.toFixed(2) + '%' : '-'}</td>
+                    <td style="font-weight: 500;">${row.ad_moisture !== null && row.ad_moisture !== undefined ? row.ad_moisture.toFixed(2) + '%' : '-'}</td>
                     <td style="font-weight: 500;">${gcvText}</td>
                     <td style="font-weight: 500;">${ashText}</td>
                     ${report.summary.has_lot4 ? `<td style="font-weight: 500;">${isLot4(row.lot) && row.arb_sulphur !== null ? row.arb_sulphur + '%' : '-'}</td><td style="font-weight: 500;">${isLot4(row.lot) && row.arb_vm !== null ? row.arb_vm + '%' : '-'}</td>` : ''}
@@ -4223,6 +4260,8 @@ document.addEventListener('DOMContentLoaded', function() {
         bar.onclick = (e) => { const b = e.target.closest('button[data-ft]'); if (b) { showFtab('rep-tabs', b.dataset.ft); document.getElementById('report-output-panel').style.display = 'none'; } };
         showFtab('rep-tabs', 'day');
         const f = document.getElementById('report-range-from'), t = document.getElementById('report-range-to'), sel = document.getElementById('report-range-company');
+        const vq = document.getElementById('report-range-vendor-q'), note = document.getElementById('report-range-vendor-note');
+        const resolveVendor = () => { const typed = vq ? stripMs(vq.value).toLowerCase() : ''; const hit = Array.from(sel.options).find(o => o.value && (o.value === sel.value && vq && vq.value === o.value || stripMs(o.value).toLowerCase() === typed)); return hit ? hit.value : ''; };
         const fill = async () => {
             if (!f.value || !t.value || f.value > t.value) return;
             const prev = sel.value;
@@ -4230,14 +4269,17 @@ document.addEventListener('DOMContentLoaded', function() {
                 const trucks = await window.BiomassAPI.getTrucks({ fromDate: f.value, toDate: t.value });
                 const names = Array.from(new Set(trucks.map(x => x.company_name).filter(Boolean))).sort();
                 sel.innerHTML = '<option value="">-- Choose Supplier --</option>' + names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
-                if (names.includes(prev)) sel.value = prev;
+                if (names.includes(prev)) sel.value = prev; else { sel.value = ''; if (vq) vq.value = ''; }
+                if (note) note.textContent = names.length + ' vendor(s) with trucks in these dates';
             } catch (e) { console.error(e); }
         };
         f.onchange = t.onchange = fill;
         document.getElementById('btn-compile-range-report').onclick = () => {
-            if (!sel.value || !f.value || !t.value) { alert('Please choose the vendor and both dates.'); return; }
+            const vendor = resolveVendor();
+            if (!vendor || !f.value || !t.value) { alert('Please pick the vendor from the search list (it must have trucks in these dates) and choose both dates.'); return; }
             if (f.value > t.value) { alert('The From date is after the To date.'); return; }
-            return runCompileReport(sel.value, f.value, t.value);
+            sel.value = vendor;
+            return runCompileReport(vendor, f.value, t.value);
         };
         window.reportRangeInit = () => { const td = window.BiomassAPI.todayIST(); if (!f.value) f.value = window.BiomassAPI.addDaysYMD(td, -6); if (!t.value) t.value = td; fill(); };
     })();
@@ -4375,7 +4417,8 @@ document.addEventListener('DOMContentLoaded', function() {
                     <td>${num(r.moisture_pct)}</td>
                     <td>${num(r.fineness_value)}</td>
                     <td>${accept}</td>
-                    <td>${dash || (r.tm !== null && r.tm !== undefined ? r.tm.toFixed(2) : '-')}</td>
+                    <td>${esc(r.mixing_group_code || '-')}</td>
+                    <td>${dash || (r.ad_moisture !== null && r.ad_moisture !== undefined ? r.ad_moisture.toFixed(2) : '-')}</td>
                     <td>${dash || num(r.ash_pct)}</td>
                     <td>${dash || num(r.gcv_value)}</td>
                     ${hasLot4 ? `<td>${l4 && !na(r) ? (r.arb_sulphur !== null && r.arb_sulphur !== undefined ? esc(r.arb_sulphur) : 'Pending') : '-'}</td><td>${l4 && !na(r) ? (r.arb_vm !== null && r.arb_vm !== undefined ? esc(r.arb_vm) : 'Pending') : '-'}</td>` : ''}
@@ -4400,7 +4443,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     <table class="vr-table">
                         <thead><tr>
                             <th>Date</th><th>Supplier</th><th>Truck Reg No.</th><th>PO No.</th><th>Lot</th><th>Invoice / Challan No.</th>
-                            <th>Total Moisture % (truck)</th><th>Fineness %</th><th>Acceptance</th><th>TM %</th><th>ARB Ash %</th><th>ARB GCV (kcal/kg)</th>
+                            <th>Total Moisture % (truck)</th><th>Fineness %</th><th>Acceptance</th><th>Mixing Group</th><th>AD Moisture %</th><th>ARB Ash %</th><th>ARB GCV (kcal/kg)</th>
                             ${hasLot4 ? '<th>ARB Sulphur % (Lot-4)</th><th>ARB VM % (Lot-4)</th>' : ''}
                             ${hasVendor ? '<th>Vendor GCV (kcal/kg)</th>' : ''}${hasReferee ? '<th>Referee GCV (kcal/kg)</th>' : ''}
                         </tr></thead>
@@ -4415,7 +4458,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         6. For LOT -04. for referee challenge, the vendor must send the analysis report of the sample collected from NTPC Dadri.
                     </div>
                     <table class="vr-sig"><tr>
-                        <td><img src="assets/ntpc/sign-tushar.png" alt="" onerror="this.style.visibility='hidden'"><br>Tushar Kr Sinha<br>Sr Manager Chem</td>
+                        <td><img src="assets/ntpc/sign-vijay.png" alt="" onerror="this.style.visibility='hidden'"><br>Vijay Verma<br>Manager Chemistry</td>
                         <td class="r"><img src="assets/ntpc/sign-rajeev.png" alt="" onerror="this.style.visibility='hidden'"><br>Rajeev Kumar<br>DGM Chem</td>
                     </tr></table>
                 </div>
@@ -7166,8 +7209,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     };
 
-    // One 50 x 50 mm composite label. With a vendor name (Vendor / Referee copies) the COMPLETE name is printed above the QR in up to 3
-    // lines; the font shrinks for long names so the whole label always fits the 50 x 50 mm roll.
+    // One 50 x 50 mm composite label: Test = mixing code + sample name + date; Vendor / Referee = mixing code + date + type (no supplier name).
     function labelHtmlFor(lotId, sampleName, vendorName, group, dateStr, canvasId) {
         // The operator sees NO composite code on any composite label: Test = mixing code + date; Vendor / Referee = date + the COMPLETE vendor name + mixing code.
         // (The code is inside the QR for the scanner. The font shrinks for long vendor names so the label always fits 50 x 50 mm.)
@@ -7181,12 +7223,13 @@ document.addEventListener('DOMContentLoaded', function() {
                     <canvas id="${canvasId}"></canvas>
                 </div>`;
         }
-        const pt = labelFormat() === '4x6' ? (v.length <= 22 ? 10 : (v.length <= 44 ? 9 : (v.length <= 66 ? 8 : 7))) : (v.length <= 22 ? 8 : (v.length <= 44 ? 7 : (v.length <= 66 ? 6 : 5)));
+        // Vendor / Referee copies: date, mixing code and the type (REFEREE / VENDOR) beside the QR. No supplier name, no serial / lot number.
+        const type = /REFEREE/i.test(sampleName) ? 'REFEREE' : /VENDOR/i.test(sampleName) ? 'VENDOR' : String(sampleName || '').replace(/\s*\(.*\)\s*/, '').trim();
         return `
-            <div class="print-label-view print-label-50mm label-with-vendor" style="text-align: center;">
-                <div style="font-size: 8.5pt; font-weight: bold; font-family: monospace; color: #000; line-height: 1;">MIXING CODE: ${esc(group)} &middot; ${esc(dmy(dateStr))}</div>
-                <div style="font-size: 6.5pt; font-weight: bold; margin: 1px 0; color: #000; font-family: monospace;">${esc(sampleName)}</div>
-                <div class="label-vendor" style="font-size: ${pt}pt;">${esc(v)}</div>
+            <div class="print-label-view print-label-50mm label-with-initials" style="text-align: center;">
+                <div style="font-size: 12pt; font-weight: 800; font-family: monospace; color: #000; line-height: 1.1;">MIXING CODE: ${esc(group)}</div>
+                <div style="font-size: 14pt; font-weight: 800; margin: 2px 0; color: #000; font-family: monospace; line-height: 1;">${esc(dmy(dateStr))}</div>
+                <div style="font-size: 12pt; font-weight: 800; margin: 0 0 3px 0; color: #000; font-family: monospace; line-height: 1;">${esc(type)}</div>
                 <canvas id="${canvasId}"></canvas>
             </div>`;
     }
@@ -7227,8 +7270,7 @@ document.addEventListener('DOMContentLoaded', function() {
             const codeEl = document.getElementById(`lab2-${k}-code`);
             if (groupEl) groupEl.textContent = groupLabelText;
             if (codeEl) {
-                if (k !== 'test' && vendorLabel) { codeEl.textContent = `SUPPLIER: ${vendorLabel}`; codeEl.style.display = ''; }
-                else codeEl.style.display = 'none';
+                codeEl.style.display = 'none';       // no supplier name on any composite label
             }
         });
 
@@ -7729,8 +7771,16 @@ document.addEventListener('DOMContentLoaded', function() {
         const b = sugS.box, el = sugS.input; if (!b || !el || b.style.display === 'none') return;
         const r = el.getBoundingClientRect(), below = window.innerHeight - r.bottom - 10, above = r.top - 10, up = below < 200 && above > below;
         b.style.left = Math.max(4, r.left) + 'px'; b.style.width = Math.max(r.width, 300) + 'px'; b.style.maxHeight = Math.max(140, Math.min(440, up ? above : below)) + 'px';
+        b.style.right = 'auto'; b.style.marginTop = '0';
         if (up) { b.style.top = 'auto'; b.style.bottom = (window.innerHeight - r.top + 2) + 'px'; } else { b.style.bottom = 'auto'; b.style.top = (r.bottom + 2) + 'px'; }
+        // safety: the list must never cover the box it belongs to (a layout change after it was placed): move it clear of the input
+        const q = b.getBoundingClientRect();
+        if (q.top < r.bottom && q.bottom > r.top) {
+            if (r.bottom + 2 + 140 <= window.innerHeight) { b.style.bottom = 'auto'; b.style.top = (r.bottom + 2) + 'px'; b.style.maxHeight = Math.max(140, Math.min(440, window.innerHeight - r.bottom - 12)) + 'px'; }
+            else { b.style.top = 'auto'; b.style.bottom = (window.innerHeight - r.top + 2) + 'px'; b.style.maxHeight = Math.max(140, Math.min(440, r.top - 12)) + 'px'; }
+        }
     }
+    setInterval(() => { if (sugS.box && sugS.box.style.display !== 'none') sugPlace(); }, 300);       // follows the box if the page layout shifts while the list is open
     function sugHide() { if (sugS.box) sugS.box.style.display = 'none'; sugS.active = -1; }
     function sugHl(str, text) {                           // the typed letters, marked
         const toks = String(text || '').trim().split(/\s+/).filter(Boolean).map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
@@ -7839,6 +7889,9 @@ document.addEventListener('DOMContentLoaded', function() {
         })();
     }
     const SUG_REG = {
+        'regretype-truck': { minLen: 1, get: async (t) => sugFromRows(t, await sugTrucks(), [SUG_S.vehicle()]) },
+        'regretype-company': { minLen: 1, get: async (t) => sugFromRows(t, await sugCompanies().catch(() => []), sugVendorSpecs(), 10) },
+        'seal-link-truck-q': { minLen: 1, get: async (t) => sugFromRows(t, await sugTrucks(), [SUG_S.vehicle({ company: true }), SUG_S.truckid, { key: 'company_name', kind: 'vendor' }]) },
         'super-q': { minLen: 2, delay: 220, get: (t, paint) => superSuggestFind(t, paint), afterPick: () => superSearch() },
         'sxt-find-*': { minLen: 2, delay: 220, get: (t, paint) => superSuggestFind(t, paint) },
         'sxt-void-code': { minLen: 2, get: async (t) => { const r = await sugCached('sf:' + t.toLowerCase(), () => window.BiomassAPI.superFind(t, null, null), 30000);
@@ -7854,6 +7907,8 @@ document.addEventListener('DOMContentLoaded', function() {
         'inspector-mix-input': { minLen: 1, afterPick: () => { const b = document.getElementById('btn-inspector-mix'); if (b) b.click(); },
             get: async (t) => { const [tr, co] = await Promise.all([sugTrucks(), sugCompanies().catch(() => [])]);
                 return sugFromRows(t, co, sugVendorSpecs(), 6).concat(sugFromRows(t, tr, [{ key: 'daily_group_code', kind: 'code', meta: (r) => sugMeta(r.company_name, r.entry_date && dmy(r.entry_date)) }, SUG_S.vehicle({ company: true })], 8)); } },
+        'report-range-vendor-q': { minLen: 0, showAllOnFocus: true, get: async (t) => { const names = Array.from(document.getElementById('report-range-company').options).map(o => o.value).filter(Boolean).map(v => ({ name: v }));
+            return sugFromRows(t, names, [{ key: 'name', kind: 'vendor' }], 40); } },
         'referee-search-input': { get: async (t) => sugFromRows(t, await sugComposites(), [{ key: 'company_name', kind: 'vendor', meta: (c) => sugMeta(dmy(c.date), c.daily_group_code) }, { key: 'daily_group_code', kind: 'code', meta: (c) => sugMeta(c.company_name, dmy(c.date)) }, { key: 'composite_ref_id', kind: 'comp', meta: (c) => sugMeta(c.company_name) }]) },
         'exec-filter-search': { get: async (t) => sugFromRows(t, await sugTrucks(), [SUG_S.vehicle({ company: true }), SUG_S.truckid, SUG_S.invoice]) },
         'rt-filter': { get: async (t) => sugFromRows(t, rt.rows || [], [{ key: 'truck_reg_number', kind: 'vehicle', meta: (r) => sugMeta(r.company_name) }, { key: 'company_name', kind: 'vendor' }, { key: 'operator', kind: 'user' }]) },
@@ -8755,6 +8810,15 @@ document.addEventListener('DOMContentLoaded', function() {
                 openSuperEdit('Set the barcoded seals to ' + SEAL_MODES[m], info[m], [], async (v, why) => { await window.BiomassAPI.superSealSwitch(m, why); }, { saveLabel: 'Confirm', after: paintSealCard });
             };
         }
+        const sdl = async (act) => {
+            const msg = sx$('seal-sdl-msg'); msg.textContent = 'Please wait...';
+            try {
+                const r = await window.BiomassAPI.superSealDownload({ from: sx$('seal-sdl-from').value, to: sx$('seal-sdl-to').value });
+                if (!r || !r.success) throw new Error((r && r.message) || 'Could not get the seals.');
+                if (act === 'png') await window.sealImages.png(r, Number(r.tag_w) || 30, Number(r.tag_h) || 10, msg); else { await window.sealImages.print(r, Number(r.tag_w) || 30, Number(r.tag_h) || 10); msg.textContent = 'Opened the print sheet.'; }
+            } catch (e) { msg.textContent = e.message || 'Failed.'; }
+        };
+        if (sx$('seal-sdl-png')) { sx$('seal-sdl-png').onclick = () => sdl('png'); sx$('seal-sdl-pdf').onclick = () => sdl('pdf'); }
         paintSealCard();
     }
     async function renderSuperLogins() {
@@ -10131,23 +10195,23 @@ document.addEventListener('DOMContentLoaded', function() {
                 };
             });
 
-            // Live Operational Pipeline: where the trucks of the LAST 7 DAYS are waiting right now (rejected and cancelled trucks are not in the pipeline).
-            // Trucks older than 7 days that never finished are counted once, in the last box.
+            // Live Operational Pipeline: where the trucks of the LAST 7 DAYS are waiting right now (rejected and cancelled trucks are counted in the last box).
+            // The last box counts the trucks of the same 7 days that were rejected (moisture) or whose QR was cancelled.
             {
                 const today = window.BiomassAPI.todayIST(), from = window.BiomassAPI.addDaysYMD(today, -6);
-                const cnt = { gate: 0, moist: 0, unl: 0, done: 0, old: 0 };
+                const cnt = { gate: 0, moist: 0, unl: 0, done: 0, rej: 0 };
                 records.forEach(r => {
-                    if (r.acceptance_status === 'CANCELLED' || r.acceptance_status === 'REJECTED') return;
                     const d = String(r.entry_date || '').slice(0, 10);
+                    if (d && d < from) return;
+                    if (r.acceptance_status === 'CANCELLED' || r.acceptance_status === 'REJECTED') { cnt.rej++; return; }
                     const unloaded = Number(r.tare_weight) > 0, done = r.gcv_value !== null && r.gcv_value !== undefined;
-                    if (d && d < from) { if (!done) cnt.old++; return; }
                     if (done) cnt.done++;
                     else if (unloaded) cnt.unl++;
                     else if (r.moisture_pct !== null && r.moisture_pct !== undefined) cnt.moist++;
                     else cnt.gate++;
                 });
                 const put = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-                put('pipe-gate-count', cnt.gate); put('pipe-lab1-count', cnt.moist); put('pipe-weigh-count', cnt.unl); put('pipe-lab2-count', cnt.done); put('pipe-completed-count', cnt.old);
+                put('pipe-gate-count', cnt.gate); put('pipe-lab1-count', cnt.moist); put('pipe-weigh-count', cnt.unl); put('pipe-lab2-count', cnt.done); put('pipe-completed-count', cnt.rej);
             }
 
             // Apply Filters (Date Range, Supplier, Status, Search)
@@ -10831,9 +10895,10 @@ window.skelRows = function (cols, rows) {
 
 // ===== LONG TABLES: 10 rows per page; wide tables on phones show key columns and open a row on tap =====
 (function tableEnhancer() {
-    const PAGE = 10, KEY = /action|status|result|decision/i;
+    const PAGE0 = 10, KEY = /action|status|result|decision/i;
     const skip = (t) => t.hasAttribute('data-nopage') || t.closest('#tab-admin-training, #global-loader, .print-report-view, .modal, [id$="-modal"]');
     function process(table) {
+        const PAGE = Number(table.dataset.page) || PAGE0;
         const head = table.tHead && table.tHead.rows.length ? table.tHead.rows[table.tHead.rows.length - 1] : null;
         const tb = table.tBodies[0];
         if (!head || !tb) return;
@@ -10866,14 +10931,14 @@ window.skelRows = function (cols, rows) {
         if (!table._pager) {
             const p = document.createElement('div'); p.className = 'rx-pager';
             p.addEventListener('click', (e) => { const b = e.target.closest('button[data-d]'); if (!b || b.disabled) return; table._pg += Number(b.dataset.d); busy(() => process(table)); });
-            (table.closest('.table-responsive') || table).insertAdjacentElement('afterend', p); table._pager = p;
+            (table.closest('.table-responsive') || table).insertAdjacentElement('afterend', p); table._pager = p; p._owner = table;
         }
         const html = '<button type="button" class="btn btn-secondary btn-sm" data-d="-1"' + (table._pg <= 1 ? ' disabled' : '') + '>Previous</button><span>' + (from + 1) + '-' + Math.min(total, from + PAGE) + ' of ' + total + ' &nbsp;&bull;&nbsp; page ' + table._pg + ' of ' + pages + '</span><button type="button" class="btn btn-secondary btn-sm" data-d="1"' + (table._pg >= pages ? ' disabled' : '') + '>Next</button>';
         if (table._pager.innerHTML !== html) table._pager.innerHTML = html;
     }
     let obs = null, timer = null;
     const busy = (fn) => { if (obs) obs.disconnect(); try { fn(); } finally { watch(); } };
-    function all() { document.querySelectorAll('table').forEach(t => { if (!skip(t)) process(t); }); }
+    function all() { document.querySelectorAll('.rx-pager').forEach(p => { if (!p._owner || !p._owner.isConnected) p.remove(); }); document.querySelectorAll('table').forEach(t => { if (!skip(t)) process(t); }); }
     function watch() { if (obs) obs.observe(document.body, { childList: true, subtree: true }); }
     document.addEventListener('DOMContentLoaded', () => {
         obs = new MutationObserver((muts) => {
@@ -10898,7 +10963,7 @@ window.skelRows = function (cols, rows) {
     SG.use({
         enabled: async () => { const r = await api().sealEnabled(); return !!(r && r.enabled); },
         mode: async () => { const r = await api().sealEnabled(); return (r && r.mode) || (r && r.enabled ? 'on' : 'off'); },
-        clear: async (o) => { const r = await api().sealClear(o); if (o && o.kind === 'COMP') { try { await applyMixLock(); } catch (e) {} } return r; },
+        clear: (o) => api().sealClear(o),
         gate: (o) => api().sealGate(o)
     });
     // the seal tabs of the Lab 1 screen and the registration box: hidden when off, greyed and not working in preview mode, working when on
@@ -10908,8 +10973,8 @@ window.skelRows = function (cols, rows) {
         const mode = SG.mode, prev = mode === 'preview', live = mode === 'on';
         const show = (id, on) => { const b = document.getElementById(id); if (!b) return; b.style.display = on ? '' : 'none'; b.classList.toggle('sg-tab-preview', on && prev); if (!on && b.classList.contains('active')) { const t = document.getElementById('lab1-tab-scan'); if (t) t.click(); } };
         show('lab1-tab-seals', false);
-        show('lab1-tab-cseals', (prev || live) && role === 'lab1f');
-        const trays = [['lab1-seal-tray', 'LAB', false], ['lab1-cseal-tray', 'COMP', role === 'lab1f']];
+        show('lab1-tab-cseals', false);
+        const trays = [['lab1-seal-tray', 'LAB', false], ['lab1-cseal-tray', 'COMP', false]];
         trays.forEach(([id, kind, ok]) => {
             const el = document.getElementById(id); if (!el) return;
             if (prev && ok) { el._sgTray = false; SG.previewTray(el, kind); }
@@ -10971,31 +11036,53 @@ window.skelRows = function (cols, rows) {
         }
     };
 
-    // ---- Fineness login: the Mixing scan stays locked until the seals of the samples received are scanned and "Start mixing" is pressed ----
-    const mixState = { on: false, open: true, scanned: 0, expected: 0 };
-    window.mixLocked = () => SG.mode === 'on' && role0() === 'lab1f' && mixState.on && !mixState.open;
-    async function applyMixLock() {
+    // ---- Fineness login > Mixing scan: scan the composite seal of a container first (Step 1), then the container QR (links the seal to that sample) ----
+    const mixSeal = { pending: null, bypass: false };
+    window.mixLocked = () => false;                                    // no more "start mixing" lock: the seal is part of every container scan
+    function applyMixLock() {
         const trig = document.getElementById('mixscan-trigger'); if (!trig) return;
-        if (SG.mode === 'on' && role0() === 'lab1f') { try { const s = await api().sealMixState({}); mixState.on = !!s.on; mixState.open = !!s.open; mixState.scanned = s.scanned || 0; mixState.expected = s.expected || 0; } catch (e) { mixState.on = false; } }
-        else { mixState.on = false; mixState.open = true; }
-        const locked = window.mixLocked(), inp = document.getElementById('mixscan-manual-input'), chk = document.getElementById('btn-mixscan-manual');
-        trig.classList.toggle('sg-locked', locked); if (inp) inp.disabled = locked; if (chk) chk.disabled = locked;
-        let note = document.getElementById('mixscan-lock-note');
-        if (locked && !note) { note = document.createElement('div'); note.id = 'mixscan-lock-note'; note.className = 'sg-pvbadge'; note.style.marginBottom = '.7rem'; trig.parentNode.insertBefore(note, trig); }
-        if (note) { if (locked) note.textContent = 'LOCKED: scan the seals of the samples received in the "Composite seals" tab, then press Start mixing.'; else note.remove(); }
-        const sb = document.getElementById('lab1-cseal-start');
-        if (sb) {
-            if (SG.mode === 'on' && role0() === 'lab1f' && mixState.on) {
-                sb.innerHTML = mixState.open ? '<div style="color:#34d399;font-weight:700">Mixing started today (' + mixState.scanned + ' seals = ' + mixState.expected + ' samples). The Mixing scan is open.</div>' : '<div id="lab1-cseal-count" style="font-weight:700;margin-bottom:.5rem;">Seals scanned: ' + mixState.scanned + ' of ' + mixState.expected + ' samples today' + (mixState.scanned === mixState.expected && mixState.expected > 0 ? ' &#10004;' : '') + '</div><button type="button" class="btn btn-primary" id="lab1-cseal-startbtn">I am satisfied: break the seals and start mixing</button>';
-                const b = document.getElementById('lab1-cseal-startbtn');
-                if (b) b.onclick = async () => {
-                    const cur = await api().sealMixState({}); mixState.scanned = cur.scanned || 0; mixState.expected = cur.expected || 0; if (cur.scanned !== cur.expected) { alert(cur.scanned + ' seal(s) scanned but ' + cur.expected + ' sample(s) registered today. The numbers must match: some seals have not been scanned. Mixing cannot start.'); await applyMixLock(); return; } if (!confirm('Seals scanned (' + cur.scanned + ') match the samples of today (' + cur.expected + '). Break the seals and start mixing?')) return;
-                    const r = await api().sealMixState({ open: true }); if (!r || !r.success) { alert((r && r.message) || 'Could not start mixing.'); return; }
-                    await applyMixLock(); const t = document.getElementById('lab1-tab-mix'); if (t) t.click();
-                };
-            } else sb.innerHTML = '';
+        let box = document.getElementById('mixscan-sealbox');
+        const live = SG.mode === 'on' && role0() === 'lab1f', prev = SG.mode === 'preview' && role0() === 'lab1f';
+        const inp = document.getElementById('mixscan-manual-input'), chk = document.getElementById('btn-mixscan-manual');
+        const unlockAll = () => { trig.classList.remove('sg-locked'); if (inp) inp.disabled = false; if (chk) chk.disabled = false; };
+        if (!live && !prev) { if (box) box.remove(); unlockAll(); mixSeal.pending = null; mixSeal.bypass = false; return; }
+        if (!box) {
+            box = document.createElement('div'); box.id = 'mixscan-sealbox'; box.style.marginBottom = '.9rem';
+            box.innerHTML = '<div class="sg-pvbadge" id="mixscan-seal-badge" style="display:none">PREVIEW: not active yet. After the Super Admin switches the seal system on, the seal of each container is scanned here first.</div>' +
+                '<div class="scan-trigger-section" id="mixscan-seal-trigger"><div class="scan-icon">&#127991;</div><div><h4 style="margin-bottom:.25rem;">Step 1: Snap Photo of the Seal</h4></div></div>' +
+                '<div id="mixscan-seal-state" style="font-size:.9rem;margin:.4rem 0;"></div>' +
+                '<button type="button" class="btn btn-secondary btn-sm" id="mixscan-seal-skip">Earlier sample (no seal)</button>';
+            trig.parentNode.insertBefore(box, trig);
+            document.getElementById('mixscan-seal-trigger').onclick = async () => {
+                if (SG.mode !== 'on' || mixSeal.pending) return;
+                const r = await SG.askSeal({ title: 'Scan the seal of the container', hint: 'Take a photo of the seal tag. After it is accepted, scan the container QR.', check: (code) => api().sealClear({ code, kind: 'COMP' }) });
+                if (r && r.ok) { mixSeal.pending = r.code; mixSeal.bypass = false; applyMixLock(); }
+            };
+            document.getElementById('mixscan-seal-skip').onclick = () => { if (SG.mode !== 'on') return; mixSeal.bypass = true; applyMixLock(); };
         }
+        const st = document.getElementById('mixscan-seal-state'), sealTrig = document.getElementById('mixscan-seal-trigger'), skip = document.getElementById('mixscan-seal-skip');
+        document.getElementById('mixscan-seal-badge').style.display = prev ? '' : 'none';
+        if (prev) { box.classList.add('sg-greyed'); st.textContent = ''; unlockAll(); skip.style.display = 'none'; return; }
+        box.classList.remove('sg-greyed'); skip.style.display = '';
+        const lock = !mixSeal.pending && !mixSeal.bypass;
+        trig.classList.toggle('sg-locked', lock); if (inp) inp.disabled = lock; if (chk) chk.disabled = lock;
+        sealTrig.classList.toggle('sg-locked', !!mixSeal.pending || mixSeal.bypass);
+        st.innerHTML = mixSeal.pending ? '<b style="color:#34d399">Seal accepted.</b> Now scan the container QR (Step 2).' : mixSeal.bypass ? 'Scan the container QR of an earlier sample.' : 'The container QR scanner is locked until the seal is scanned.';
     }
+    window.mixSealFlow = {
+        // before the mixing scan of a container: true = go on, false = stop (a message has been shown)
+        before: async (plainId) => {
+            if (SG.mode !== 'on' || role0() !== 'lab1f') return true;
+            let g; try { g = await api().sealGate({ qr: plainId, kind: 'COMP' }); } catch (e) { await SG.showVerdict(false, 'NOT ALLOWED', e.message || 'Could not check the seal.'); return false; }
+            mixSeal.bypass = false;
+            if (!g || !g.required || g.ok) { applyMixLock(); return true; }          // earlier sample, cancelled QR, or its seal is already linked
+            if (!mixSeal.pending) { applyMixLock(); await SG.showVerdict(false, 'SEALED CONTAINER', 'This container is sealed. Scan its seal first (Step 1), then the container QR.'); return false; }
+            const r = await api().sealClear({ code: mixSeal.pending, kind: 'COMP', qr: plainId });
+            if (r && r.ok) { mixSeal.pending = null; applyMixLock(); return true; }
+            applyMixLock();
+            const t = SG.verdictText(r && r.verdict, r && r.message); await SG.showVerdict(false, t[0], t[1]); return false;
+        }
+    };
     window.sealRefresh = async () => {
         const u = api().getCurrentUser && api().getCurrentUser(); if (!u) return;
         await SG.refresh();
@@ -11006,15 +11093,17 @@ window.skelRows = function (cols, rows) {
 })();
 
 
-// ===== SEAL TAGS (Admin): stock, new lots, print sheets =====
+// ===== SEAL CODES (Admin): stock, new lots, individual PNG images, print sheets, discard =====
 (function sealAdmin() {
     const $ = (id) => document.getElementById(id);
+    const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const api = () => window.BiomassAPI;
     const A4 = { w: 210, h: 297, m: 8, gap: 2 };
+    const COLS = { w: 41, h: 15 };                      // modules of one code incl. its 1-module white margin (see lib/seal-code.js)
     function layout(tw, th) { const cols = Math.max(1, Math.floor((A4.w - 2 * A4.m + A4.gap) / (tw + A4.gap))), rows = Math.max(1, Math.floor((A4.h - 2 * A4.m + A4.gap) / (th + A4.gap))); return { cols, rows, per: cols * rows }; }
     function codeUrl(tok) { return window.SealCode.render(tok, 8).toDataURL('image/png'); }
     function sheetsHtml(tokens, tw, th) {
-        const L = layout(tw, th), pad = Math.min(tw, th) * 0.06, pages = [];
+        const L = layout(tw, th), pages = [];
         for (let i = 0; i < tokens.length; i += L.per) pages.push(tokens.slice(i, i + L.per));
         return pages.map((pg, pi) => '<div class="sg-sheet"' + (pi ? ' style="page-break-before:always"' : '') + '>' + pg.map(t => '<div class="sg-tag"><img src="' + codeUrl(t) + '"></div>').join('') + '</div>').join('');
     }
@@ -11022,38 +11111,141 @@ window.skelRows = function (cols, rows) {
         return '@page{size:A4 portrait;margin:0}html,body{margin:0;padding:0;background:#fff}.sg-sheet{width:' + (A4.w - 2 * A4.m) + 'mm;margin:' + A4.m + 'mm;display:flex;flex-wrap:wrap;gap:' + A4.gap + 'mm;align-content:flex-start;height:' + (A4.h - 2 * A4.m) + 'mm;overflow:hidden}' +
             '.sg-tag{width:' + tw + 'mm;height:' + th + 'mm;box-sizing:border-box;border:0.2mm dashed #bbb;display:flex;align-items:center;justify-content:center;padding:' + (Math.min(tw, th) * 0.05) + 'mm}.sg-tag img{width:100%;height:100%;object-fit:contain;image-rendering:pixelated}';
     }
-    async function pngZip(tokens, tw, th, name) {
-        const dpi = 300, mm = dpi / 25.4, L = layout(tw, th), files = [];
-        for (let pi = 0, i = 0; i < tokens.length; i += L.per, pi++) {
-            const c = document.createElement('canvas'); c.width = Math.round(A4.w * mm); c.height = Math.round(A4.h * mm);
-            const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingEnabled = false;
-            tokens.slice(i, i + L.per).forEach((t, k) => {
-                const col = k % L.cols, row = Math.floor(k / L.cols), x = (A4.m + col * (tw + A4.gap)) * mm, y = (A4.m + row * (th + A4.gap)) * mm, pad = Math.min(tw, th) * 0.05 * mm;
-                g.strokeStyle = '#bbb'; g.setLineDash([6, 6]); g.lineWidth = 2; g.strokeRect(x, y, tw * mm, th * mm);
-                const s = Math.min(tw * mm, th * mm) - 2 * pad; g.drawImage(window.SealCode.render(t, 8), x + (tw * mm - s) / 2, y + (th * mm - s) / 2, s, s);
-            });
-            const blob = await new Promise(r => c.toBlob(r, 'image/png')); files.push({ name: name + '_page' + String(pi + 1).padStart(2, '0') + '.png', data: new Uint8Array(await blob.arrayBuffer()) });
-        }
-        const zip = window.ZipStore.build(files), a = document.createElement('a'); a.href = URL.createObjectURL(zip); a.download = name + '.zip'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    // one PNG per code: the exact tag size at 600 dpi (the size is also written into the file), code centred with whole-pixel modules
+    function pngBytes(tok, tw, th) {
+        const dpi = 600, W = Math.round(tw / 25.4 * dpi), H = Math.round(th / 25.4 * dpi), m = Math.max(2, Math.floor(Math.min(W / COLS.w, H / COLS.h)));
+        const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.imageSmoothingEnabled = false;
+        const code = window.SealCode.render(tok, m); g.drawImage(code, Math.round((W - code.width) / 2), Math.round((H - code.height) / 2));
+        return new Promise(res => c.toBlob(async (b) => {
+            const u = new Uint8Array(await b.arrayBuffer()), ppm = Math.round(dpi / 0.0254), ch = new Uint8Array(21), dv = new DataView(ch.buffer);
+            dv.setUint32(0, 9); ch.set([0x70, 0x48, 0x59, 0x73], 4); dv.setUint32(8, ppm); dv.setUint32(12, ppm); ch[16] = 1; dv.setUint32(17, window.ZipStore.crc32(ch.subarray(4, 17)));
+            const out = new Uint8Array(u.length + 21); out.set(u.subarray(0, 33)); out.set(ch, 33); out.set(u.subarray(33), 54); res(out);
+        }, 'image/png'));
     }
+    const pad = (n, k) => String(n).padStart(k || 6, '0');
+    function save(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+    async function pngDownload(res, tw, th, msg) {
+        const toks = res.tokens, sers = res.serials && res.serials.length === toks.length ? res.serials : toks.map((t, i) => (res.first || 1) + i);
+        if (toks.length === 1) { save(new Blob([await pngBytes(toks[0], tw, th)], { type: 'image/png' }), 'SEAL_' + pad(sers[0]) + '.png'); return; }
+        const files = [];
+        for (let i = 0; i < toks.length; i++) { files.push({ name: 'SEAL_' + pad(sers[i]) + '.png', data: await pngBytes(toks[i], tw, th) }); if (msg && i % 25 === 0) { msg.textContent = 'Preparing image ' + (i + 1) + ' of ' + toks.length + '...'; await new Promise(r => setTimeout(r)); } }
+        save(window.ZipStore.build(files), 'SEAL_lot' + res.lot + '_' + pad(sers[0]) + '-' + pad(sers[sers.length - 1]) + '.zip');
+        if (msg) msg.textContent = toks.length + ' images saved in one zip file (SEAL_' + pad(sers[0]) + '.png to SEAL_' + pad(sers[sers.length - 1]) + '.png).';
+    }
+    window.sealImages = { png: (res, tw, th, msg) => pngDownload(res, tw, th, msg), print: (res, tw, th) => printLot(res, tw, th, res.lot) };
     async function printLot(res, tw, th, lot) {
-        await window.printDocumentInFrame({ title: 'Seal tags lot ' + lot, bodyHtml: sheetsHtml(res.tokens, tw, th), css: sheetCss(tw, th), landscape: false });
+        await window.printDocumentInFrame({ title: 'Seal codes lot ' + lot, bodyHtml: sheetsHtml(res.tokens, tw, th), css: sheetCss(tw, th), landscape: false });
     }
     async function paint() {
         const card = $('seal-admin-card'); if (!card) return;
         const u = api().getCurrentUser && api().getCurrentUser();
-        if (!u || u.role !== 'admin' || !window.SealGate || window.SealGate.mode === 'off') { card.style.display = 'none'; return; }
-        let r; try { r = await api().adminSealStock(); } catch (e) { card.style.display = 'none'; return; }
-        card.style.display = '';
-        $('seal-stock-line').textContent = 'Unused codes: ' + r.available + '  (enough for about ' + r.samples_left + ' samples)   |   Used: ' + r.used + (r.voided ? '   |   Cancelled: ' + r.voided : '');
+        if (!u || u.role !== 'admin') return;
+        let r; try { r = await api().adminSealStock(); } catch (e) { $('seal-stock-line').textContent = 'Seal codes are not installed yet (run the seal SQL files).'; return; }
+        $('seal-stock-line').textContent = 'Unused codes: ' + r.available + '  (enough for about ' + r.samples_left + ' samples)   |   Used: ' + r.used + (r.voided ? '   |   Discarded: ' + r.voided : '');
         const b = $('seal-low-banner'); b.style.display = r.low ? '' : 'none';
         if (r.low) b.textContent = 'LOW SEAL STOCK: only about ' + r.samples_left + ' samples\' worth of seal codes are left. Generate a fresh lot and send it for printing now.';
-        $('seal-lots').innerHTML = (r.lots && r.lots.length) ? '<table style="width:100%;border-collapse:collapse;font-size:.88rem;"><thead><tr><th align=left>Lot</th><th align=left>Created</th><th align=right>Codes</th><th align=right>Used</th><th align=left>Tag size</th><th></th></tr></thead><tbody>' +
-            r.lots.map(l => '<tr style="border-top:1px solid rgba(255,255,255,.1)"><td>' + esc(l.id) + (l.label ? ' - ' + esc(l.label) : '') + '</td><td>' + esc(new Date(l.at).toLocaleDateString('en-GB')) + '</td><td align=right>' + esc(l.qty) + '</td><td align=right>' + esc(l.used) + '</td><td>' + esc(l.tag_w || 30) + ' x ' + esc(l.tag_h || 10) + ' mm</td>' +
-            '<td style="white-space:nowrap"><button type="button" class="btn btn-secondary" data-lot="' + l.id + '" data-act="pdf" data-w="' + (l.tag_w || 30) + '" data-h="' + (l.tag_h || 10) + '">Print / PDF (unused)</button> <button type="button" class="btn btn-secondary" data-lot="' + l.id + '" data-act="png" data-w="' + (l.tag_w || 30) + '" data-h="' + (l.tag_h || 10) + '">PNG images (zip)</button></td></tr>').join('') + '</tbody></table>' : '<p style="color:var(--text-muted)">No lot generated yet.</p>';
+        { const ls = $('seal-reg-lot'); if (ls) { const cur = ls.value; ls.innerHTML = '<option value="">All lots</option>' + (r.lots || []).map(l => '<option value="' + l.id + '">Lot ' + esc(l.id) + (l.label ? ' - ' + esc(l.label) : '') + '</option>').join(''); ls.value = cur; } }
+        $('seal-lots').innerHTML = (r.lots && r.lots.length) ? '<table><thead><tr><th>Lot</th><th>Created</th><th>Codes</th><th>Used</th><th>Tag size</th><th>Download</th></tr></thead><tbody>' +
+            r.lots.map(l => '<tr><td>' + esc(l.id) + (l.label ? ' - ' + esc(l.label) : '') + '</td><td>' + esc(new Date(l.at).toLocaleDateString('en-GB')) + '</td><td>' + esc(l.qty) + '</td><td>' + esc(l.used) + '</td><td>' + esc(l.tag_w || 30) + ' x ' + esc(l.tag_h || 10) + ' mm</td>' +
+            '<td style="white-space:nowrap"><button type="button" class="btn btn-primary btn-sm" data-lot="' + l.id + '" data-act="png" data-w="' + (l.tag_w || 30) + '" data-h="' + (l.tag_h || 10) + '">PNG images (zip)</button> <button type="button" class="btn btn-secondary btn-sm" data-lot="' + l.id + '" data-act="pdf" data-w="' + (l.tag_w || 30) + '" data-h="' + (l.tag_h || 10) + '">Print sheet / PDF</button></td></tr>').join('') + '</tbody></table>' : '<p style="color:var(--text-muted)">No lot generated yet.</p>';
     }
+    // ---------- helpers for the Seal codes tab ----------
+    const STATUS_TXT = { GENERATED: 'Unused', SCANNED: 'Scanned, not linked yet', USED: 'Used', VOIDED: 'Discarded' };
+    const KIND_TXT = { LAB: 'Lab 1 (sample seal)', COMP: 'Lab 2 (composite seal)' };
+    const dt = (v) => v ? new Date(v).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', hour12: false }) : '';
+    const dd = (v) => v ? String(v).slice(0, 10).split('-').reverse().join('-') : '';
+    const truckTxt = (t) => t ? [t.truck_reg_number, t.company_name, dd(t.entry_date), t.mixing_code ? 'mix ' + t.mixing_code : ''].filter(Boolean).join(' · ') : '';
+    const subShow = (name) => {
+        const bar = $('seal-tabs'); if (!bar) return;
+        [...bar.querySelectorAll('button[data-ft]')].forEach(b => b.classList.toggle('active', b.dataset.ft === name));
+        document.querySelectorAll('[data-ftgroup="seal-tabs"]').forEach(el => el.classList.toggle('ftab-off', el.dataset.ftab !== name));
+        if (name === 'reg') regLoad();
+    };
+    async function readSealPhoto(file, msgEl) {
+        msgEl.textContent = 'Reading the seal...';
+        const t = await window.SealCode.decodeFile(file);
+        if (!t) { msgEl.textContent = 'No seal found in that photo. Take a close, flat, well-lit photo, or type the serial number.'; return null; }
+        msgEl.textContent = ''; return t;
+    }
+    // ---------- Look up (read only) ----------
+    async function lookUp(query) {
+        const msg = $('seal-look-msg'), box = $('seal-look-result'); box.style.display = 'none'; msg.textContent = 'Looking up...';
+        try {
+            const f = await api().adminSealFind(query);
+            if (!f || !f.success) throw new Error((f && f.message) || 'Could not look it up.');
+            if (!f.found) { msg.textContent = 'This code is not in any lot made by the app.'; return; }
+            msg.textContent = '';
+            const row = (k, v) => '<tr><th style="width:11rem;text-align:left">' + esc(k) + '</th><td>' + v + '</td></tr>';
+            const st = f.status;
+            const hist = (f.history || []).map(h => '<tr><td>' + esc(dt(h.at)) + '</td><td>' + esc(h.user) + '</td><td>' + esc(h.action) + '</td><td>' + esc(h.details) + '</td></tr>').join('');
+            box.innerHTML = '<div class="table-responsive"><table><tbody>' +
+                row('Serial number', '<b>' + esc(f.serial) + '</b>') + row('Lot', esc(f.lot) + (f.lot_label ? ' - ' + esc(f.lot_label) : '') + ' (made ' + esc(dt(f.lot_created)) + ')') +
+                row('Status', '<b>' + esc(STATUS_TXT[st] || st) + '</b>' + (st === 'USED' && !f.sample ? ' (not linked to a sample)' : '')) +
+                row('Used for', esc(KIND_TXT[f.kind] || '-')) + row('Linked truck', f.truck ? esc(truckTxt(f.truck)) : '-') + row('Sample QR', esc(f.sample || '-')) +
+                row('Scanned by', f.scanned_by ? esc(f.scanned_by) + ' at ' + esc(dt(f.scanned_at)) : '-') + row('Used by', f.used_by ? esc(f.used_by) + ' (' + esc(f.used_role || '') + ') at ' + esc(dt(f.used_at)) : '-') +
+                (f.void_reason ? row('Discarded', esc(f.void_reason) + ' by ' + esc(f.voided_by || '') + ' at ' + esc(dt(f.voided_at))) : '') + (f.admin_note ? row('Admin note', esc(f.admin_note)) : '') +
+                '</tbody></table></div><div id="seal-look-actions" style="display:flex;gap:.5rem;flex-wrap:wrap;margin:.8rem 0;"></div>' +
+                '<h4 style="margin:.6rem 0 .4rem;">History</h4>' + (hist ? '<div class="table-responsive"><table><thead><tr><th>When</th><th>Who</th><th>Event</th><th>Details</th></tr></thead><tbody>' + hist + '</tbody></table></div>' : '<p style="color:var(--text-muted)">No events recorded yet.</p>');
+            box.style.display = '';
+            const acts = $('seal-look-actions'), add = (label, cls, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn ' + cls + ' btn-sm'; b.textContent = label; b.onclick = fn; acts.appendChild(b); };
+            const act = async (fn, ask, def, okMsg) => {
+                const why = prompt(ask, def); if (why === null) return;
+                try { const r = await fn(why); if (!r || !r.success) throw new Error((r && r.message) || 'Not done.'); msg.textContent = okMsg(r); await lookUp({ serial: f.serial }); paint(); }
+                catch (e) { msg.textContent = e.message || 'Failed.'; }
+            };
+            if (st === 'GENERATED' || st === 'SCANNED') {
+                add('Discard (damaged)', 'btn-secondary', () => act((w) => api().adminSealDiscard({ token: f.token, reason: w }), 'Discard serial ' + f.serial + ' for ever? Type the reason:', 'Physically damaged', (r) => 'Serial ' + r.serial + ' was discarded.'));
+                add('Mark as scanned', 'btn-secondary', () => act((w) => api().adminSealMarkScanned({ token: f.token, reason: w }), 'Mark serial ' + f.serial + ' as scanned (used) without linking it to a sample? Type the reason:', '', (r) => 'Serial ' + r.serial + ' is now marked as scanned.'));
+            }
+            if (st === 'USED' && f.sample) add('Unpair from the sample', 'btn-secondary', () => act((w) => api().adminSealUnpair({ token: f.token, reason: w }), 'Take serial ' + f.serial + ' off sample ' + f.sample + '? Type the reason:', '', (r) => 'Serial ' + r.serial + ' was unpaired from ' + r.was + '. Link it to another truck in the "Link to a truck" tab.'));
+            if (st !== 'VOIDED') add(f.sample ? 'Move to another truck' : 'Link to a truck', 'btn-primary', () => { $('seal-link-serial').value = f.serial; subShow('link'); $('seal-link-check').click(); });
+        } catch (e) { msg.textContent = e.message || 'Failed.'; }
+    }
+    // ---------- Link to a truck ----------
+    const linkState = { seal: null, trucks: null, at: 0 };
+    async function linkCheck(query) {
+        const out = $('seal-link-seal'); linkState.seal = null; out.textContent = 'Checking...';
+        try {
+            const f = await api().adminSealFind(query);
+            if (!f || !f.success) throw new Error((f && f.message) || 'Could not check.');
+            if (!f.found) { out.textContent = 'This code is not in any lot made by the app.'; return; }
+            if (f.status === 'VOIDED') { out.textContent = 'Serial ' + f.serial + ' was discarded and cannot be used.'; return; }
+            linkState.seal = f;
+            out.innerHTML = 'Serial <b>' + esc(f.serial) + '</b> (lot ' + esc(f.lot) + '): ' + esc(STATUS_TXT[f.status] || f.status) + (f.sample ? ', now linked to ' + esc(truckTxt(f.truck) || f.sample) + ' (it will be moved)' : ', not linked to any sample');
+        } catch (e) { out.textContent = e.message || 'Failed.'; }
+    }
+    async function trucksFor(text) {
+        if (!linkState.trucks || Date.now() - linkState.at > 60000) { linkState.trucks = await api().getTrucks({ days: 45 }); linkState.at = Date.now(); }
+        const t = String(text || '').trim().toLowerCase(), n = t.replace(/[^a-z0-9]/g, '');
+        if (!t) return [];
+        return linkState.trucks.filter(x => String(x.truck_id).toLowerCase() === t || (n && String(x.truck_reg_number || '').toLowerCase().replace(/[^a-z0-9]/g, '').includes(n)) || String(x.company_name || '').toLowerCase().includes(t))
+            .sort((a, b) => String(b.entry_date).localeCompare(String(a.entry_date))).slice(0, 15);
+    }
+    async function fillTrucks() {
+        const sel = $('seal-link-truck'), list = await trucksFor($('seal-link-truck-q').value);
+        sel.innerHTML = list.length ? list.map(x => '<option value="' + esc(x.truck_id) + '">' + esc(x.truck_reg_number + ' · ' + x.company_name + ' · ' + dd(x.entry_date) + ' · ' + x.truck_id) + '</option>').join('') : '<option value="">-- no truck found --</option>';
+    }
+    // ---------- Register ----------
+    let regRows = [], regSum = '';
+    async function regLoad() {
+        const sum = $('seal-reg-sum'), tb = $('seal-reg-table'); sum.textContent = 'Loading...';
+        try {
+            const r = await api().adminSealRegister({ status: $('seal-reg-status').value, kind: $('seal-reg-kind').value, lot: $('seal-reg-lot').value, from: $('seal-reg-from').value, to: $('seal-reg-to').value, q: $('seal-reg-q').value.trim(), limit: 3000 });
+            if (!r || !r.success) throw new Error((r && r.message) || 'Could not load the register.');
+            regRows = r.rows || [];
+            const c = r.counts || {};
+            regSum = r.total + ' seal(s)' + (r.total > r.shown ? ' (first ' + r.shown + ' shown)' : '') + ' | Unused ' + (c.GENERATED || 0) + ' | Scanned, not linked ' + (c.SCANNED || 0) + ' | Used ' + (c.USED || 0) + ' | Discarded ' + (c.VOIDED || 0);
+            sum.textContent = regSum;
+            tb.innerHTML = regRows.length ? '<table data-page="50"><thead><tr><th>Serial</th><th>Lot</th><th>Status</th><th>Used for</th><th>Truck</th><th>Supplier</th><th>Sample QR</th><th>Date</th><th>By</th><th>Note</th></tr></thead><tbody>' +
+                regRows.map(x => '<tr><td><b>' + esc(x.serial) + '</b></td><td>' + esc(x.lot) + '</td><td>' + esc(STATUS_TXT[x.status] || x.status) + '</td><td>' + esc(x.lab || '') + '</td><td>' + esc(x.truck ? x.truck.truck_reg_number : '') + '</td><td>' + esc(x.truck ? x.truck.company_name : '') + '</td><td>' + esc(x.sample || '') + '</td><td>' + esc(dt(x.used_at || x.scanned_at)) + '</td><td>' + esc(x.used_by || x.scanned_by || '') + '</td><td>' + esc(x.void_reason || x.admin_note || '') + '</td></tr>').join('') + '</tbody></table>' : '<p style="color:var(--text-muted)">No seals match.</p>';
+        } catch (e) { sum.textContent = e.message || 'Failed.'; }
+    }
+    const regCells = (x) => [x.serial, x.lot, STATUS_TXT[x.status] || x.status, x.lab || '', x.truck ? x.truck.truck_reg_number : '', x.truck ? x.truck.company_name : '', x.sample || '', dt(x.used_at || x.scanned_at), x.used_by || x.scanned_by || '', x.void_reason || x.admin_note || ''];
+    const REG_HEAD = ['Serial', 'Lot', 'Status', 'Used for', 'Truck', 'Supplier', 'Sample QR', 'Date', 'By', 'Note'];
     function init() {
         const card = $('seal-admin-card'); if (!card || card._w) return; card._w = true;
+        $('seal-tabs').onclick = (e) => { const b = e.target.closest('button[data-ft]'); if (b) subShow(b.dataset.ft); };
+        subShow('gen');
         $('seal-gen-btn').onclick = async () => {
             const msg = $('seal-gen-msg'), btn = $('seal-gen-btn'), qty = parseInt($('seal-gen-qty').value, 10), tw = parseFloat($('seal-gen-w').value) || 30, th = parseFloat($('seal-gen-h').value) || 10;
             if (!(qty >= 1)) { msg.textContent = 'Enter how many codes.'; return; }
@@ -11062,21 +11254,62 @@ window.skelRows = function (cols, rows) {
             try {
                 const res = await api().adminSealGenerate({ qty, label: $('seal-gen-label').value, tag_w: tw, tag_h: th });
                 if (!res || !res.success) throw new Error((res && res.message) || 'Could not generate.');
-                msg.textContent = 'Lot ' + res.lot + ' created with ' + res.qty + ' codes. Opening the print sheet...';
-                await paint(); await printLot(res, tw, th, res.lot);
+                msg.textContent = 'Lot ' + res.lot + ' created with ' + res.qty + ' codes. Use the buttons in the list below to download the images.';
+                await paint();
             } catch (e) { msg.textContent = e.message || 'Failed.'; } finally { btn.disabled = false; }
         };
         $('seal-lots').onclick = async (e) => {
-            const b = e.target.closest('button[data-lot]'); if (!b) return; b.disabled = true;
+            const b = e.target.closest('button[data-lot]'); if (!b) return; b.disabled = true; const msg = $('seal-gen-msg');
             try {
                 const res = await api().adminSealLot({ lot: b.dataset.lot, only_unused: true });
                 if (!res || !res.success) throw new Error((res && res.message) || 'Could not open the lot.');
                 const tw = parseFloat(b.dataset.w) || 30, th = parseFloat(b.dataset.h) || 10;
-                if (!res.tokens.length) alert('Every code of this lot has been used.');
-                else if (b.dataset.act === 'png') await pngZip(res.tokens, tw, th, 'seal_tags_lot' + res.lot); else await printLot(res, tw, th, res.lot);
-            } catch (er) { alert(er.message || 'Failed.'); } finally { b.disabled = false; }
+                if (!res.tokens.length) msg.textContent = 'Every code of this lot has been used or discarded.';
+                else if (b.dataset.act === 'png') await pngDownload(res, tw, th, msg); else await printLot(res, tw, th, res.lot);
+            } catch (er) { msg.textContent = er.message || 'Failed.'; } finally { b.disabled = false; }
+        };
+        // look up
+        const lf = $('seal-look-file');
+        $('seal-look-scan').onclick = () => lf.click();
+        lf.onchange = async () => { const f = lf.files && lf.files[0]; lf.value = ''; if (!f) return; const t = await readSealPhoto(f, $('seal-look-msg')); if (t) lookUp({ token: t }); };
+        $('seal-look-go').onclick = () => { const s = parseInt($('seal-look-serial').value, 10); if (!(s >= 1)) { $('seal-look-msg').textContent = 'Type the serial number or snap the seal.'; return; } lookUp({ serial: s }); };
+        $('seal-look-serial').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('seal-look-go').click(); } };
+        // link
+        const kf = $('seal-link-file');
+        $('seal-link-scan').onclick = () => kf.click();
+        kf.onchange = async () => { const f = kf.files && kf.files[0]; kf.value = ''; if (!f) return; const t = await readSealPhoto(f, $('seal-link-seal')); if (t) linkCheck({ token: t }); };
+        $('seal-link-check').onclick = () => { const s = parseInt($('seal-link-serial').value, 10); if (!(s >= 1)) { $('seal-link-seal').textContent = 'Type the serial number or snap the seal.'; return; } linkCheck({ serial: s }); };
+        const q = $('seal-link-truck-q'); let tm = null;
+        q.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => fillTrucks().catch(() => {}), 250); });
+        q.addEventListener('change', () => fillTrucks().catch(() => {}));
+        $('seal-link-btn').onclick = async () => {
+            const msg = $('seal-link-msg'), tid = $('seal-link-truck').value, why = $('seal-link-reason').value.trim(), kind = $('seal-link-kind').value;
+            if (!linkState.seal) { msg.textContent = 'First scan the seal or type its serial number and press Check seal.'; return; }
+            if (!tid) { msg.textContent = 'Choose the truck.'; return; }
+            if (!why) { msg.textContent = 'Type the reason.'; return; }
+            if (!confirm('Link seal serial ' + linkState.seal.serial + ' to ' + $('seal-link-truck').selectedOptions[0].textContent + ' as the ' + (kind === 'LAB' ? 'Lab 1 sample' : 'Lab 2 composite') + ' seal?')) return;
+            try {
+                const r = await api().adminSealLink({ serial: linkState.seal.serial, truck_id: tid, kind, reason: why });
+                if (!r || !r.success) throw new Error((r && r.message) || 'Not linked.');
+                msg.textContent = 'Seal ' + r.serial + ' is now linked to truck ' + r.truck + '.'; linkState.seal = null; $('seal-link-seal').textContent = ''; $('seal-link-reason').value = ''; $('seal-link-serial').value = '';
+                paint();
+            } catch (e) { msg.textContent = e.message || 'Failed.'; }
+        };
+        // register
+        $('seal-reg-go').onclick = regLoad;
+        $('seal-reg-q').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); regLoad(); } };
+        $('seal-reg-csv').onclick = () => {
+            if (!regRows.length) { alert('Press Show register first.'); return; }
+            const csv = '﻿' + [REG_HEAD].concat(regRows.map(regCells)).map(r => r.map(v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"').join(',')).join('\r\n');
+            save(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'Seal_register_' + new Date().toISOString().slice(0, 10) + '.csv');
+        };
+        $('seal-reg-print').onclick = () => {
+            if (!regRows.length) { alert('Press Show register first.'); return; }
+            window.printDocumentInFrame({ title: 'Seal_register', landscape: true, bodyHtml: '<h2 style="margin:0 0 4px">Seal register</h2><div style="margin-bottom:8px">' + esc(regSum) + ' &nbsp; Printed: ' + esc(new Date().toLocaleString('en-GB')) + '</div>' +
+                '<table border="1" cellpadding="3" style="font-size:8pt;border-collapse:collapse"><thead><tr>' + REG_HEAD.map(h => '<th align="left">' + h + '</th>').join('') + '</tr></thead><tbody>' + regRows.map(x => '<tr>' + regCells(x).map(v => '<td>' + esc(v) + '</td>').join('') + '</tr>').join('') + '</tbody></table>' });
         };
     }
+    document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#insp-tab-seal')) window.sealAdminRefresh(); });
     window.sealAdminRefresh = () => { init(); return paint(); };
     setInterval(() => { if (!document.hidden) window.sealAdminRefresh(); }, 60000);
     const old = window.sealRefresh; if (old) window.sealRefresh = async () => { await old(); await window.sealAdminRefresh(); };

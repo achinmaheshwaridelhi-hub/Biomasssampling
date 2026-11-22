@@ -437,7 +437,7 @@
         async getMixingScanSummary(date) { return rpc('bm_mixing_scan_summary', { date: date || null }); },
         async resetMixingScans(date, groupCode) { return rpc('bm_admin_reset_group_scans', { date, group_code: groupCode }); },
         /** Unloading / Admin day report: every truck of `date` (default today) with vendor, weights and results. Today's opens from 9 PM. */
-        async getDayReport(date, password) { return rpc('bm_unloading_day_report', { date: date || null, password: password || '' }); },
+        async getDayReport(date, password, dateTo) { return rpc('bm_unloading_day_report', { date: date || null, date_to: dateTo || null, password: password || '' }); },
         // --- Bottom sampling (Unloading requests with a password; Entry generates the new QR) and the Admin mixing-code search ---
         async requestBottomSample(truckId, password, reason) { return rpc('bm_unloading_request_bottom', { truck_id: truckId, password: password, reason: reason || '' }); },
         async getBottomRequests() { return (await rpc('bm_entry_bottom_list', {})) || []; },
@@ -447,14 +447,21 @@
         async superActionPasswordStatus() { return rpc('bm_super_action_password_status', {}); },
         // --- barcoded seals (off until the Super Admin switches the system on) ---
         async sealEnabled() { return rpc('bm_seal_enabled', {}); },
-        async sealClear(o) { return (o && o.kind === 'COMP') ? rpc('bm_seal_comp_scan', { code: o.code }) : rpc('bm_seal_clear', o); },
+        async sealClear(o) { return (o && o.kind === 'COMP') ? rpc('bm_seal_comp_scan', { code: o.code, qr: o.qr || '' }) : rpc('bm_seal_clear', o); },
         async sealMixState(o) { return rpc('bm_seal_mix_state', o || {}); },
         async sealGate(o) { return rpc('bm_seal_gate', o); },
         async superSealStatus() { return rpc('bm_super_seal_status', {}); },
         async superSealSwitch(mode, reason) { return rpc('bm_super_seal_switch', { mode: mode, reason: reason || '' }); },
         async adminSealStock() { return rpc('bm_admin_seal_stock', {}); },
         async adminSealGenerate(o) { return rpc('bm_admin_seal_generate', o); },
+        async superSealDownload(o) { return rpc('bm_super_seal_download', o); },
         async adminSealLot(o) { return rpc('bm_admin_seal_lot', o); },
+        async adminSealFind(o) { return rpc('bm_admin_seal_find', o); },
+        async adminSealDiscard(o) { return rpc('bm_admin_seal_discard', o); },
+        async adminSealRegister(o) { return rpc('bm_admin_seal_register', o || {}); },
+        async adminSealMarkScanned(o) { return rpc('bm_admin_seal_mark_scanned', o); },
+        async adminSealUnpair(o) { return rpc('bm_admin_seal_unpair', o); },
+        async adminSealLink(o) { return rpc('bm_admin_seal_link', o); },
         async superVendorExport(days) { return rpc('bm_super_vendor_export', { days: days || 120 }); },
         async superPasswordStatus() { return rpc('bm_super_password_status', {}); },
         async superSetEditPassword(v) { return rpc('bm_super_set_edit_password', v); },
@@ -615,6 +622,7 @@
                     gcv_value: hasGcv ? Number(composite.gcv_value) : null,
                     ash_pct: hasAsh ? Number(composite.ash_pct) : null,
                     tm: composite && composite.tm_value != null ? Number(composite.tm_value) : null,
+                    ad_moisture: composite && composite.ad_moisture != null ? Number(composite.ad_moisture) : null,
                     arb_sulphur: composite && composite.arb_sulphur != null ? Number(composite.arb_sulphur) : null,
                     arb_vm: composite && composite.arb_vm != null ? Number(composite.arb_vm) : null,
                     vendor_gcv: composite && composite.vendor_gcv != null ? Number(composite.vendor_gcv) : null,
@@ -635,7 +643,7 @@
                 if (r.fineness_value !== null) { sumFineness += r.fineness_value; finenessCount++; }
             });
             const seen = new Set(); let sumGcv = 0, sumAsh = 0, compositeCount = 0, sumS = 0, sumVm = 0, lot4Count = 0;
-            const tmList = [];
+            const tmList = [], adList = [];
             reportRows.forEach(r => {
                 if (!r.composite_barcode || seen.has(r.composite_barcode)) return;
                 seen.add(r.composite_barcode);
@@ -646,6 +654,7 @@
                 }
                 // the vendor's TM: the composites of the trucks that are in the normal mixture (a bottom-sampled truck has its own composite)
                 if (!r.excluded_from_mix && comp && comp.tm_value != null) tmList.push(Number(comp.tm_value));
+                if (!r.excluded_from_mix && comp && comp.ad_moisture != null) adList.push(Number(comp.ad_moisture));
             });
             const hasLot4 = reportRows.some(r => isLot4(r.lot));
             return {
@@ -655,6 +664,7 @@
                     total_net_weight: totalNetWeight,
                     avg_moisture: moistureCount > 0 ? Number((sumMoisture / moistureCount).toFixed(2)) : null,
                     tm: tmList.length ? Number((tmList.reduce((a, b) => a + b, 0) / tmList.length).toFixed(2)) : null,
+                    ad_moisture: adList.length ? Number((adList.reduce((a, b) => a + b, 0) / adList.length).toFixed(2)) : null,
                     has_lot4: hasLot4,
                     avg_sulphur: lot4Count > 0 ? Number((sumS / lot4Count).toFixed(2)) : null,
                     avg_vm: lot4Count > 0 ? Number((sumVm / lot4Count).toFixed(2)) : null,

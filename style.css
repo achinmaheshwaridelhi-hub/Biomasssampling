@@ -2026,7 +2026,10 @@ small[style*="font-size"], .form-group small { font-size: 0.85rem; }
 .ntpc-login .login-header h2 { font-size: 1.7rem; font-weight: 700; }
 @media (max-width: 900px) {
     #screen-login { margin: -1rem; width: calc(100% + 2rem); }
-    .ntpc-body { grid-template-columns: 1fr; padding: 0.5rem 1rem 2rem; gap: 1.5rem; }
+    .ntpc-body { grid-template-columns: minmax(0, 1fr); padding: 0.5rem 1rem 2rem; gap: 1.5rem; }
+    .ntpc-hero, .ntpc-login .login-container { min-width: 0; }
+    .ntpc-title { font-size: clamp(1.5rem, 7vw, 2.4rem); letter-spacing: 0.03em; overflow-wrap: anywhere; }
+    .ntpc-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.7rem; }
     .ntpc-login .login-container { justify-self: stretch; max-width: none; }
     .ntpc-topbar { padding: 0.8rem 1rem; }
     .ntpc-logo, .ntpc-logo-dadri { height: 44px; }
@@ -2165,3 +2168,11 @@ tr.pg-hide { display: none !important; }
 .weigh-read-card.ok { border-color: #10b981; background: rgba(16,185,129,0.1); } .weigh-read-card.warn { border-color: #f59e0b; background: rgba(245,158,11,0.1); } .weigh-read-card.bad { border-color: #ef4444; background: rgba(239,68,68,0.1); }
 .weigh-read-val { font-size: 2.2rem; font-weight: 800; letter-spacing: 0.02em; }
 input.weigh-ro { background: rgba(148,163,184,0.14) !important; cursor: not-allowed; }
+
+/* ===== phones: nothing may be wider than the screen (a long heading or table inside a flex/grid column used to widen the whole page) ===== */
+@media (max-width: 900px) {
+    main, .screen, .lab-layout, .lab-layout > *, .card, .tab-content, .form-group { min-width: 0; max-width: 100%; }
+    .card-title, h2, h3 { overflow-wrap: anywhere; }
+    .card .table-responsive { max-width: 100%; overflow-x: auto; }
+    .modal-content, [id$="-modal"] > div { max-width: 100%; }
+}

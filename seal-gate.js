@@ -41,7 +41,8 @@
     NOT_LINKED: ['BLOCKED', 'This sample has no seal linked. Ask the Admin.'],
     EXPIRED: ['CHECK AGAIN', 'This seal was cleared too long ago. Ask the Admin.'],
     DUPLICATE: ['NOT ALLOWED', 'This seal is already used.'],
-    SAME: ['NOT ALLOWED', 'The two seals must be different.']
+    SAME: ['NOT ALLOWED', 'The two seals must be different.'],
+    SAMPLE_DONE: ['ALREADY DONE', 'This container was already scanned with its seal. Keep the seal you just scanned for the next container.']
   };
   SG.verdictText = function (v, msg) { var t = VERDICT_TEXT[v] || (v && /^OK/.test(v) ? VERDICT_TEXT.OK : ['TAMPERED', msg || '']); return [t[0], msg || t[1]]; };
 
@@ -220,7 +221,7 @@
     'Gate entry': { note: 'No change. Nothing is scanned at the gate.', mock: [['Register truck as today. The database notes whether the sample needs a seal.', 0]] },
     'Fineness login': { note: 'The seal is scanned ONCE, here.',
       mock: [['NEW  Step 1: Snap Photo of the Seal. Until it is accepted the sample QR scanner is greyed out.', 1], ['NEW  After a good seal scan the sample QR scanner opens; scanning the sample QR pairs the seal with the sample.', 1],
-        ['NEW  Tab "Composite seals": scan the seals of the samples received; when satisfied press Start mixing. Until then the Mixing scan is locked.', 1], ['Moisture and fineness entry as today.', 0]] },
+        ['NEW  Mixing scan tab: Step 1 snap the seal of the container, then scan the container QR. The seal is linked to that sample. The QR scanner stays greyed out until a seal is accepted.', 1], ['Moisture and fineness entry as today.', 0]] },
     'Moisture login': { note: 'No seal scanning here.', mock: [['Scan sample QR as today. If the Fineness login has not scanned the seal of that sample yet, the app says so and the sample cannot be entered.', 1]] },
     'Unloading, Weighment, Lab 2, Composite': { note: 'No change at all.', mock: [['Every screen stays exactly as it is.', 0]] }
   };

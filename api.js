@@ -591,6 +591,9 @@
             const compByBarcode = {};
             (d.composites || []).forEach(c => { compByBarcode[c.composite_barcode_id] = c; });
             const self = this;
+            // a truck whose bottom sample was taken is reported under the mixing group of its BOTTOM sample (newest bottom sample first), never its original group
+            const bottomOf = {};
+            (d.bottom_trucks || []).forEach(b => { if (b.bottom_of && !bottomOf[b.bottom_of]) bottomOf[b.bottom_of] = b; });
 
             const reportRows = (d.trucks || []).map(truck => {
                 const l1 = lab1Map[truck.sample1_barcode_id] || {};
@@ -611,7 +614,7 @@
                     invoice_no: chVal, challan_no: chVal,
                     po_number: truck.po_number || '', entry_date: truck.entry_date || null,
                     acceptance_status: acceptance, rejection_reason: rejectionReason, cancel_reason: truck.cancel_reason || null,
-                    mixing_group_code: truck.daily_group_code || '',
+                    mixing_group_code: bottomOf[truck.truck_id] ? (bottomOf[truck.truck_id].daily_group_code || '') : (truck.daily_group_code || ''),
                     driver_name: truck.driver_name, entry_time: truck.entry_time,
                     has_photo: !!truck.has_photo,
                     lot: truck.lot || 'LOT2/3', excluded_from_mix: !!truck.excluded_from_mix,

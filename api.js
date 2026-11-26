@@ -32,7 +32,28 @@
     // way (photo inside the record). If an upload fails for any reason the photo is saved the old way, so work never stops.
     const STORE_PHOTOS_IN_STORAGE = true;
     const EVIDENCE_BUCKET = 'evidence';
-    const isLot4 = (l) => l === 'LOT4' || l === 'LOT4A';        // Lot 4 and Lot 4A follow the same rules
+    // The lots (Lot 2, 3, 4, 4A, 4B ...) live in the database table bm.lots (the Super Admin creates new ones). This list is used until the real one is loaded.
+    // rules LOT4 = no moisture rejection, sulphur + VM recorded; rules LOT23 = moisture >= 14 % rejected.
+    const BM_LOTS_DEFAULT = [
+        { code: 'LOT2/3', label: 'Lot 2/3', rules: 'LOT23', sort: 5 }, { code: 'LOT2', label: 'Lot 2', rules: 'LOT23', sort: 10 }, { code: 'LOT3', label: 'Lot 3', rules: 'LOT23', sort: 20 },
+        { code: 'LOT4', label: 'Lot 4', rules: 'LOT4', sort: 30 }, { code: 'LOT4A', label: 'Lot 4A', rules: 'LOT4', sort: 40 }, { code: 'LOT4B', label: 'Lot 4B', rules: 'LOT4', sort: 50 }];
+    const BMLots = window.BMLots = {
+        list: BM_LOTS_DEFAULT.slice(), map: {}, listeners: [],
+        set(rows) { this.list = (rows && rows.length ? rows : BM_LOTS_DEFAULT).slice().sort((a, b) => (a.sort - b.sort) || String(a.code).localeCompare(String(b.code))); this.map = {}; this.list.forEach(l => { this.map[l.code] = l; }); this.listeners.forEach(f => { try { f(); } catch (e) { /* a screen that is not there */ } }); },
+        label(c) { const l = this.map[c]; return l ? l.label : String(c || ''); },
+        isLot4(c) { const l = this.map[c]; return !!l && l.rules === 'LOT4'; },
+        // the lots a person may choose from: the real lots (not the old combined "Lot 2/3", unless asked)
+        choices(withLegacy) { return this.list.filter(l => l.active !== false && (withLegacy || l.code !== 'LOT2/3')); },
+        // the style class of a lot (colour): the old lots keep theirs, a new lot gets one of six extra colours by its position
+        cls(c) { const k = { 'LOT4A': 'lot-4a', 'LOT4': 'lot-4', 'LOT3': 'lot-3', 'LOT2': 'lot-2', 'LOT2/3': 'lot-23' }[c]; if (k) return k; const i = Math.max(0, this.list.findIndex(l => l.code === c)); return 'lot-e' + (i % 6); },
+        vdCls(c) { const k = { 'LOT4A': 'l4a', 'LOT4': 'l4', 'LOT3': 'l3', 'LOT2': 'l2', 'LOT2/3': 'l23' }[c]; if (k) return k; const i = Math.max(0, this.list.findIndex(l => l.code === c)); return 'le' + (i % 6); },
+        color(c) { return { 'LOT2': '#0288D1', 'LOT3': '#1565C0', 'LOT4': '#6A1B9A', 'LOT4A': '#AD1457', 'LOT2/3': '#00897B' }[c] || ['#F57C00', '#2E7D32', '#455A64', '#C2185B', '#00838F', '#6D4C41'][Math.max(0, this.list.findIndex(l => l.code === c)) % 6]; },
+        // "4b", "Lot 4B", "lot04b" -> LOT4B (null when no such lot)
+        norm(t) { const x = String(t || '').toUpperCase().replace(/[^A-Z0-9/]/g, '').replace(/^(LOT)?0*/, ''); const y = x === '23' ? '2/3' : x; const l = this.list.find(l => l.code.replace(/^LOT/, '') === y); return y && l ? l.code : null; },
+        async load() { try { const r = await window.BiomassAPI.getLots(); if (Array.isArray(r) && r.length) this.set(r); } catch (e) { /* the built-in list stays */ } }
+    };
+    BMLots.set(BM_LOTS_DEFAULT);
+    const isLot4 = (l) => BMLots.isLot4(l);
     const STORAGE_LIMIT_BYTES = 1024 * 1024 * 1024;      // Supabase free plan: 1 GB of Storage
 
     const REST = `${SUPABASE_URL}/rest/v1`;
@@ -454,6 +475,9 @@
         async superSealSwitch(mode, reason) { return rpc('bm_super_seal_switch', { mode: mode, reason: reason || '' }); },
         async adminSealStock() { return rpc('bm_admin_seal_stock', {}); },
         async adminSealGenerate(o) { return rpc('bm_admin_seal_generate', o); },
+        async getLots() { return (await rpc('bm_lots_list', {})) || []; },
+        async superLotCreate(o) { return rpc('bm_super_lot_create', o); },
+        async superLotVendors(o) { return rpc('bm_super_lot_vendors', o); },
         async superSealDownload(o) { return rpc('bm_super_seal_download', o); },
         async adminSealLot(o) { return rpc('bm_admin_seal_lot', o); },
         async adminSealFind(o) { return rpc('bm_admin_seal_find', o); },

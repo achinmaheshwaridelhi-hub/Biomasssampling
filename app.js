@@ -1288,10 +1288,10 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // ================= LOTS (Lot 2, Lot 3, Lot 4 and Lot 4A; "LOT2/3" is the old combined value of history booked before the split) =================
     // Lot 4A follows exactly the same rules as Lot 4 (no moisture rejection, sulphur + VM recorded): isLot4() is true for both
-    const isLot4 = (l) => l === 'LOT4' || l === 'LOT4A';
-    const LOT_LABEL = { 'LOT2': 'Lot 2', 'LOT3': 'Lot 3', 'LOT4': 'Lot 4', 'LOT4A': 'Lot 4A', 'LOT2/3': 'Lot 2/3' };
-    const lotLabel = (l) => LOT_LABEL[l] || String(l || '');
-    const lotCls = (l) => l === 'LOT4A' ? 'lot-4a' : l === 'LOT4' ? 'lot-4' : l === 'LOT3' ? 'lot-3' : l === 'LOT2' ? 'lot-2' : 'lot-23';
+    // The lots come from the database (window.BMLots in api.js): the Super Admin can create new ones (Lot 4B, Lot 5 ...). "Works like Lot 4" = isLot4().
+    const isLot4 = (l) => window.BMLots.isLot4(l);
+    const lotLabel = (l) => window.BMLots.label(l);
+    const lotCls = (l) => window.BMLots.cls(l);
     // a name without its leading "M/s" (vendor names are stored as "M/s NAME"; searching and matching must not depend on the prefix)
     const stripMs = (s) => String(s || '').replace(/\s+/g, ' ').trim().replace(/^(m\s*\/\s*s\.?\s+)+/i, '');
     // the old LOT2/3 entries (not yet split by the vendor-sheet upload) show up under both the Lot 2 and the Lot 3 filter
@@ -1479,9 +1479,10 @@ document.addEventListener('DOMContentLoaded', function() {
     // ================= UNLOADING: DAILY SUMMARY REPORT (for seniors) =================
     // Only the unloading department's view: trucks received / approved / unloaded / rejected and the unloaded quantity (net weighbridge weight).
     // No laboratory results. Vendors are ranked by net quantity unloaded; every vendor also shows its Lot 2 / Lot 3 / Lot 4 split.
-    const SUMMARY_LOTS = ['LOT2', 'LOT3', 'LOT4', 'LOT4A', 'LOT2/3'];        // LOT2/3 = trucks booked before the split of Lot 2 and Lot 3 (shown only when present)
+    const summaryLots = () => window.BMLots.choices(false).map(l => l.code).concat(['LOT2/3']);        // LOT2/3 = trucks booked before the split of Lot 2 and Lot 3 (shown only when present)
     function daySummaryData(rows) {
-        const lotOf = (r) => { const k = String(r.lot || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); return k === 'LOT4A' ? 'LOT4A' : k === 'LOT4' ? 'LOT4' : k === 'LOT3' ? 'LOT3' : k === 'LOT2' ? 'LOT2' : 'LOT2/3'; };
+        const SUMMARY_LOTS = summaryLots();
+        const lotOf = (r) => { const c = window.BMLots.norm(r.lot); return c && SUMMARY_LOTS.indexOf(c) >= 0 ? c : 'LOT2/3'; };
         const kg = (r) => Number(r.net_weight) || 0;
         const isCancelled = (r) => r.acceptance_status === 'CANCELLED';
         const isRej = (r) => r.acceptance_status === 'REJECTED' || isCancelled(r);
@@ -1589,7 +1590,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const items = S.vendors.filter(v => v.kg > 0).map(v => ({ label: v.name, value: v.kg }));
         let vItems = items;
         if (items.length > 9) { const rest = items.slice(9); vItems = items.slice(0, 9).concat([{ label: 'Others (' + rest.length + ' vendors)', value: rest.reduce((a, i) => a + i.value, 0), color: '#9CA3AF' }]); }
-        const lotColor = { 'LOT2': '#0288D1', 'LOT3': '#1565C0', 'LOT4': '#6A1B9A', 'LOT4A': '#AD1457', 'LOT2/3': '#00897B' };
+        const lotColor = new Proxy({}, { get: (o, k) => window.BMLots.color(k) });
         const lotItems = lotsShown.map(l => ({ label: lotLabel(l), value: T.lots[l].kg, color: lotColor[l] })).filter(i => i.value > 0);
         d.pdf.image(drawPieImage(vItems, 'Unloaded biomass by vendor (MT share)', 700, 300, false), d.M, d.y, 450, 193);
         d.pdf.image(drawPieImage(lotItems, 'Unloaded biomass by lot', 420, 300, true), d.M + 462, d.y, 290, 193);
@@ -1710,7 +1711,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const items = S.vendors.filter(v => v.kg > 0).map(v => ({ label: v.name, value: v.kg }));
         let vItems = items;
         if (items.length > 9) { const rest = items.slice(9); vItems = items.slice(0, 9).concat([{ label: 'Others (' + rest.length + ' vendors)', value: rest.reduce((a, i) => a + i.value, 0), color: '#9CA3AF' }]); }
-        const lotColor = { 'LOT2': '#0288D1', 'LOT3': '#1565C0', 'LOT4': '#6A1B9A', 'LOT4A': '#AD1457', 'LOT2/3': '#00897B' };
+        const lotColor = new Proxy({}, { get: (o, k) => window.BMLots.color(k) });
         const lotItems = lots.map(l => ({ label: lotLabel(l), value: T.lots[l].kg, color: lotColor[l] })).filter(i => i.value > 0);
         const png = (cv) => cv.toDataURL('image/png').split(',')[1];
         const img1 = wb.addImage({ base64: png(drawPieImage(vItems, 'Unloaded biomass by vendor (MT share)', 700, 300, false)), extension: 'png' });
@@ -7500,8 +7501,8 @@ document.addEventListener('DOMContentLoaded', function() {
     // ================= BARCODE INSPECTOR TAB (ADMIN) =================
     // ================= ADMIN: VENDORS (Lot 2/3 and Lot 4) =================
     const vdState = { rows: [], lot: 'ALL', status: 'active', q: '' };
-    const vdLotCls = (l) => l === 'LOT4A' ? 'l4a' : l === 'LOT4' ? 'l4' : l === 'LOT3' ? 'l3' : l === 'LOT2' ? 'l2' : 'l23';
-    const vdNormLot = (t) => { const x = String(t || '').toUpperCase().replace(/[^A-Z0-9/]/g, ''); return ({ 'LOT4A': 'LOT4A', 'LOT04A': 'LOT4A', '4A': 'LOT4A', 'LOT4': 'LOT4', 'LOT04': 'LOT4', '4': 'LOT4', 'LOT3': 'LOT3', 'LOT03': 'LOT3', '3': 'LOT3', '03': 'LOT3', 'LOT2': 'LOT2', 'LOT02': 'LOT2', '2': 'LOT2', '02': 'LOT2', 'LOT2/3': 'LOT2/3', 'LOT23': 'LOT2/3', '2/3': 'LOT2/3' })[x] || x; };
+    const vdLotCls = (l) => window.BMLots.vdCls(l);
+    const vdNormLot = (t) => window.BMLots.norm(t) || String(t || '').toUpperCase().replace(/[^A-Z0-9/]/g, '');
 
     function vdDialog(o) {
         const m = document.getElementById('vd-modal'), ok = document.getElementById('vd-ok'), cancel = document.getElementById('vd-cancel'), msg = document.getElementById('vd-msg');
@@ -7574,7 +7575,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     function vdFormHtml(v, canLot) {
         const legacy = v.lot === 'LOT2/3';
-        const opts = (legacy ? [['LOT2/3', 'Lot 2/3 (old - choose Lot 2 or Lot 3)']] : []).concat([['LOT2', 'Lot 2'], ['LOT3', 'Lot 3'], ['LOT4', 'Lot 4'], ['LOT4A', 'Lot 4A']]);
+        const opts = (legacy ? [['LOT2/3', 'Lot 2/3 (old - choose Lot 2 or Lot 3)']] : []).concat(window.BMLots.choices(false).map(l => [l.code, l.label]));
         // a vendor that has trucks cannot change its lot - except the old Lot 2/3, which may be split into Lot 2 or Lot 3 (its trucks and reports follow)
         const only23 = legacy && !canLot;
         const only4 = isLot4(v.lot) && !canLot;        // Lot 4 <-> Lot 4A follow the same rules: the vendor's trucks, mixing codes and composites move along
@@ -7584,7 +7585,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 <label class="vd-field">PO number</label><input class="vd-dlg-input" id="vdf-po" maxlength="40" value="${esc(v.po_number || '')}" placeholder="optional">`;
     }
     function vdAddDialog() {
-        vdDialog({ title: 'Add vendor', html: vdFormHtml({ lot: ['LOT2', 'LOT3', 'LOT4', 'LOT4A'].includes(vdState.lot) ? vdState.lot : 'LOT3' }, true) +
+        vdDialog({ title: 'Add vendor', html: vdFormHtml({ lot: window.BMLots.choices(false).some(l => l.code === vdState.lot) ? vdState.lot : 'LOT3' }, true) +
             '<p style="font-size:0.8rem; color:#94a3b8; margin-top:0.6rem;">A vendor that also exists under the other lot keeps the same spelling automatically.</p>', okLabel: 'Add vendor',
             onOk: async () => {
                 const name = document.getElementById('vdf-name').value.trim(); if (!name) throw new Error('Type the vendor name.');
@@ -7616,7 +7617,7 @@ document.addEventListener('DOMContentLoaded', function() {
             rows.forEach(v => sh.addRow({ id: v.id, name: v.name, lot: v.lot, po: v.po_number || '', status: v.active ? 'ACTIVE' : 'RETIRED', trucks: v.trucks, del: '' }));
             const last = rows.length + 1 + 300;                    // 300 empty lines to add new vendors
             for (let r = 2; r <= last; r++) {
-                sh.getCell(r, 3).dataValidation = { type: 'list', allowBlank: true, formulae: ['"LOT2,LOT3,LOT4,LOT4A"'] };
+                sh.getCell(r, 3).dataValidation = { type: 'list', allowBlank: true, formulae: ['"' + window.BMLots.choices(false).map(l => l.code).join(',') + '"'] };
                 sh.getCell(r, 5).dataValidation = { type: 'list', allowBlank: true, formulae: ['"ACTIVE,RETIRED"'] };
                 sh.getCell(r, 7).dataValidation = { type: 'list', allowBlank: true, formulae: ['"YES"'] };
                 sh.getCell(r, 4).numFmt = '@';
@@ -7628,7 +7629,7 @@ document.addEventListener('DOMContentLoaded', function() {
             ['HOW TO USE THIS SHEET', '',
              '1. Edit the sheet, save it as .xlsx, then upload it in the app: Admin > Vendors > "Upload edited sheet". You see a preview first; nothing changes until you press Apply.',
              '2. To CHANGE a vendor: edit its name, lot, PO number or Status on its row. Do NOT change the ID (grey column) - the ID is how the app recognises the row.',
-             '3. To ADD a vendor: type it in an empty row at the bottom (leave the ID empty): name, lot (LOT2, LOT3, LOT4 or LOT4A), PO number.',
+             '3. To ADD a vendor: type it in an empty row at the bottom (leave the ID empty): name, lot (' + window.BMLots.choices(false).map(l => l.code).join(', ') + '), PO number.',
              '4. To REMOVE a vendor: type YES in the "Delete?" column. A vendor that has trucks is RETIRED instead of deleted (kept for the history, hidden at the gate).',
              '5. Status RETIRED = no longer offered at gate entry. Status ACTIVE = offered.',
              '6. A vendor that has trucks cannot change its lot (add it again under the other lot and set the old row to RETIRED). One exception: an old "LOT2/3" vendor may be set to LOT2 or LOT3 - its trucks and reports follow.',
@@ -7684,6 +7685,23 @@ document.addEventListener('DOMContentLoaded', function() {
     const sx$ = (id) => document.getElementById(id);
     const SX_IDLE_MS = 10 * 60 * 1000, SX_AUTH_MS = 5 * 60 * 1000;
     let superState = { samples: [], comps: [], filter: 'all', q: '', lot: 'ALL' };
+    // The lot buttons and lists are drawn from the database list of lots (a lot created by the Super Admin appears here by itself)
+    function renderLotChips() {
+        const L = window.BMLots.choices(false);
+        const chips = (id, attr, cls, keep) => { const box = document.getElementById(id); if (!box) return; box.querySelectorAll('button[' + attr + ']').forEach((b, i) => { if (i >= keep) b.remove(); });
+            L.forEach(l => { const b = document.createElement('button'); b.type = 'button'; if (cls) b.className = cls; b.setAttribute(attr, l.code); b.textContent = l.label; box.appendChild(b); }); return box; };
+        chips('reg-lot-filter', 'data-lot', '', 1);
+        chips('sx-lot-chips', 'data-lot', 'sx-fchip', 1);
+        chips('vd-lot-chips', 'data-v', 'sx-fchip', 1);
+        try { document.querySelectorAll('#reg-lot-filter button').forEach(b => b.classList.toggle('active', (b.getAttribute('data-lot') || '') === (vendorLotFilter || ''))); } catch (e) { /* not drawn yet */ }
+        try { document.querySelectorAll('#sx-lot-chips button[data-lot]').forEach(b => b.classList.toggle('active', b.dataset.lot === superState.lot)); } catch (e) { /* not drawn yet */ }
+        try { document.querySelectorAll('#vd-lot-chips button').forEach(b => b.classList.toggle('active', b.dataset.v === vdState.lot)); } catch (e) { /* not drawn yet */ }
+        [['reg-lot', 1], ['mixr-lot', 1]].forEach(([id, keep]) => { const sel = document.getElementById(id); if (!sel) return; const cur = sel.value;
+            [...sel.options].forEach((o, i) => { if (i >= keep) o.remove(); }); L.forEach(l => sel.add(new Option(l.label, l.code))); sel.value = [...sel.options].some(o => o.value === cur) ? cur : sel.options[0].value; });
+        const t = document.querySelector('#tab-admin-vendors h3.card-title'); if (t) t.textContent = 'Vendors \u2014 ' + L.map(l => l.label).join(', ');
+    }
+    window.BMLots.listeners.push(renderLotChips);
+    renderLotChips();
     let sxLastAuth = 0, sxLastActive = Date.now(), sxIdleTimer = null, sxCompanies = null, sxOpenTruck = null, sxGroup = null, sxWired = false, sxDetail = null;
 
     // Idle protection: the Super Admin session ends after 10 minutes without a click, key or touch.
@@ -8821,9 +8839,56 @@ document.addEventListener('DOMContentLoaded', function() {
         if (sx$('seal-sdl-png')) { sx$('seal-sdl-png').onclick = () => sdl('png'); sx$('seal-sdl-pdf').onclick = () => sdl('pdf'); }
         paintSealCard();
     }
+    // ---- Lots: the Super Admin creates a new lot that works like an existing one, with its vendor list ----
+    function parseLotVendors(text) {
+        const out = [];
+        String(text || '').split(/\r?\n/).forEach(line => {
+            let t = line.replace(/\u00a0/g, ' ').trim(); if (!t) return;
+            if (/^s\.?\s*no\b/i.test(t) || /vendor\s*name/i.test(t)) return;           // the heading row of an Excel sheet
+            const m = t.match(/(\d{6,})\s*$/); const po = m ? m[1] : ''; if (m) t = t.slice(0, m.index);
+            t = t.replace(/^\s*\d{1,3}[.)]?[\t ]+/, '').replace(/[\t,;|]+/g, ' ').replace(/\s+/g, ' ').trim();
+            if (t) out.push({ name: t, po });
+        });
+        return out;
+    }
+    async function paintLotsCard() {
+        const tb = sx$('lots-table'); if (!tb) return;
+        try { await window.BMLots.load(); const r = await window.BiomassAPI.getLots();
+            tb.innerHTML = r.map(l => '<tr><td><b>' + esc(l.label) + '</b></td><td>' + (l.code === 'LOT2/3' ? 'old combined lot (history only)' : l.rules === 'LOT4' ? 'Lot 4 (no moisture rejection, sulphur + VM)' : 'Lot 2 / 3 (moisture of 14 % or more rejected)') + '</td><td>' + esc(l.vendors) + '</td></tr>').join('');
+            const sel = sx$('lot-new-like'); const cur = sel.value; sel.innerHTML = r.filter(l => l.code !== 'LOT2/3').map(l => '<option value="' + esc(l.code) + '">' + esc(l.label) + '</option>').join('');
+            if (cur) sel.value = cur; else sel.value = 'LOT4';
+        } catch (e) { tb.innerHTML = '<tr><td colspan="3">Lots are not installed yet (run db/migrations/2026-11-26_lots.sql).</td></tr>'; }
+    }
+    function initLotsCard() {
+        const card = sx$('lots-card'); if (!card) return;
+        if (!card.dataset.wired) {
+            card.dataset.wired = '1';
+            const msg = sx$('lot-new-msg');
+            const show = (r, head) => { msg.style.color = '#10b981'; msg.textContent = head + '\n' + (r.vendors || []).map(v => ' - ' + v.name + ': ' + v.action + (v.message ? ' (' + v.message + ')' : '')).join('\n'); };
+            const run = async (create) => {
+                const name = sx$('lot-new-name').value.trim(), vendors = parseLotVendors(sx$('lot-new-vendors').value), why = sx$('lot-new-reason').value.trim();
+                msg.style.color = '#f59e0b';
+                if (!name) { msg.textContent = 'Type the lot name (for example 4B).'; return; }
+                if (!why) { msg.textContent = 'Type the reason.'; return; }
+                if (!create && !vendors.length) { msg.textContent = 'Paste the vendors first.'; return; }
+                const like = sx$('lot-new-like').value, mv = sx$('lot-new-move').checked;
+                if (!confirm((create ? 'Create Lot ' + name + ' working like ' + like + ' with ' + vendors.length + ' vendor(s)?' : 'Add ' + vendors.length + ' vendor(s) to Lot ' + name + '?') + '\n\n' + vendors.slice(0, 12).map(v => v.name + '  ' + (v.po || '(no PO)')).join('\n') + (vendors.length > 12 ? '\n...' : ''))) return;
+                msg.textContent = 'Please wait...';
+                try {
+                    if (create) { const r = await window.BiomassAPI.superLotCreate({ name, like, vendors, move_existing: mv, reason: why }); if (!r || !r.success) throw new Error((r && r.message) || 'Not created.'); show(r, r.label + ' created.'); }
+                    else { const code = window.BMLots.norm(name); if (!code) throw new Error('There is no lot with this name. Press "Create lot" for a new one.'); const r = await window.BiomassAPI.superLotVendors({ code, vendors, move_existing: mv }); if (!r || !r.success) throw new Error((r && r.message) || 'Not added.'); show(r, 'Vendors processed for ' + window.BMLots.label(code) + '.'); }
+                    await paintLotsCard();
+                } catch (e) { msg.style.color = '#ef4444'; msg.textContent = e.message || 'Failed.'; }
+            };
+            sx$('lot-create-btn').onclick = () => run(true);
+            sx$('lot-addv-btn').onclick = () => run(false);
+        }
+        paintLotsCard();
+    }
     async function renderSuperLogins() {
         const body = sx$('sx-logins-body');
         initSealCard();
+        initLotsCard();
         initVendorSiteCard();
         body.innerHTML = window.skelRows(5);
         try {
@@ -11085,6 +11150,7 @@ window.skelRows = function (cols, rows) {
     };
     window.sealRefresh = async () => {
         const u = api().getCurrentUser && api().getCurrentUser(); if (!u) return;
+        window.BMLots.load();                    // the list of lots (a new lot made by the Super Admin shows up within a minute)
         await SG.refresh();
         try { mountTrays(); } catch (e) { /* screen not present for this login */ }
         try { applyLabSealUi(); await applyMixLock(); } catch (e) { /* screen not present for this login */ }

@@ -2176,3 +2176,8 @@ input.weigh-ro { background: rgba(148,163,184,0.14) !important; cursor: not-allo
     .card .table-responsive { max-width: 100%; overflow-x: auto; }
     .modal-content, [id$="-modal"] > div { max-width: 100%; }
 }
+
+/* colours of lots created later by the Super Admin (six extra colours, chosen by the position of the lot) */
+.lot-tag.lot-e0 { background: #f57c00; } .lot-tag.lot-e1 { background: #2e7d32; } .lot-tag.lot-e2 { background: #455a64; } .lot-tag.lot-e3 { background: #c2185b; } .lot-tag.lot-e4 { background: #00838f; } .lot-tag.lot-e5 { background: #6d4c41; }
+.vd-lot.le0 { background: rgba(245,124,0,0.22); color: #ffcc80; } .vd-lot.le1 { background: rgba(46,125,50,0.25); color: #a5d6a7; } .vd-lot.le2 { background: rgba(120,144,156,0.25); color: #cfd8dc; }
+.vd-lot.le3 { background: rgba(194,24,91,0.22); color: #f48fb1; } .vd-lot.le4 { background: rgba(0,131,143,0.25); color: #80deea; } .vd-lot.le5 { background: rgba(141,110,99,0.25); color: #d7ccc8; }

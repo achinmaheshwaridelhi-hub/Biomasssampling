@@ -1567,7 +1567,7 @@ header { padding-top: calc(0.75rem + env(safe-area-inset-top)); }
 
 /* Vendor / Referee label carries an extra line (supplier initials): a slightly smaller QR keeps it inside the 50mm label */
 @media print {
-    .print-label-50mm.label-with-initials canvas { width: 31mm !important; height: 31mm !important; }
+    .print-label-50mm.label-with-initials canvas { width: 28mm !important; height: 28mm !important; }
 }
 
 /* The Print buttons on the WHITE label cards were light-on-white (invisible): give them dark text and a visible border */

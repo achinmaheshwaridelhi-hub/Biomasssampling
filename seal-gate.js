@@ -106,6 +106,7 @@
         els.c.className = 'sg-circle ' + (ok ? 'ok' : 'bad'); els.c.innerHTML = ok ? TICK : CROSS;
         els.vt.className = 'sg-vtitle ' + (ok ? 'ok' : 'bad'); els.vt.textContent = t[0]; els.vm.textContent = t[1];
         els.v.className = 'sg-verdict on';
+        try { if (navigator.vibrate) navigator.vibrate(ok ? 60 : [80, 60, 80]); } catch (e) {}
         if (ok) { els.x.style.display = 'none'; setTimeout(function () { finish({ ok: true, code: code, verdict: res.verdict }); }, 1300); }
         else { els.x.textContent = 'Close'; els.x.onclick = function () { finish({ ok: false, code: code, verdict: res.verdict }); }; }
       };

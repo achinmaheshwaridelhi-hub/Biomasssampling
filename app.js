@@ -3162,18 +3162,29 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // Read-back dialog shown before a truck is saved; resolves true only when the operator presses the confirm button
     // Entry desk: the truck number and supplier are typed a second time (first entry hidden); any difference clears both fields
-    function retypeVerify(truck, company, po) {
+    function retypeVerify(truck, company, po, lot) {
         return new Promise((resolve) => {
             const modal = document.getElementById('regretype-modal'), t = document.getElementById('regretype-truck'), c = document.getElementById('regretype-company');
             const msg = document.getElementById('regretype-msg'), ok = document.getElementById('btn-regretype-ok'), cancel = document.getElementById('btn-regretype-cancel');
             const alnum = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
             const done = (v) => { modal.style.display = 'none'; t.value = ''; c.value = ''; ok.onclick = null; cancel.onclick = null; modal.onkeydown = null; resolve(v); };
-            t.value = ''; c.value = ''; msg.textContent = '';
+            t.value = ''; c.value = ''; msg.textContent = ''; ok.textContent = 'Check'; t.disabled = false; c.disabled = false;
+            let matched = false;
             ok.onclick = () => {
+                if (matched) { ok.textContent = 'Check'; t.disabled = false; c.disabled = false; done(true); return; }
                 const truckOk = alnum(t.value) !== '' && alnum(t.value) === alnum(truck);
                 const typed = c.value.trim();
                 const compOk = typed !== '' && (normName(typed).replace(/\s+/g, '') === normName(company).replace(/\s+/g, '') || (po && alnum(typed) === alnum(po)));
-                if (truckOk && compOk) { done(true); return; }
+                if (truckOk && compOk) {
+                    matched = true; t.disabled = true; c.disabled = true;
+                    msg.style.color = '#10b981';
+                    msg.innerHTML = '&#10004; Both entries match.<div style="margin-top:0.4rem; padding:0.55rem 0.7rem; border:1px solid #10b981; border-radius:8px; color:#e2e8f0; font-size:1rem;">' +
+                        '<div><b>' + esc(company) + '</b></div><div><b>' + esc(lotLabel(lot)) + '</b> &nbsp;&bull;&nbsp; PO: <b>' + esc(po || '-') + '</b></div></div>' +
+                        '<div style="margin-top:0.35rem; color:#fbbf24; font-size:0.85rem;">Check the lot and PO, then press Continue.</div>';
+                    ok.textContent = 'Continue'; ok.focus();
+                    return;
+                }
+                ok.textContent = 'Check'; t.disabled = false; c.disabled = false;
                 done(false);
                 ['reg-vehicle', 'reg-company'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
                 const lot = document.getElementById('reg-lot'); if (lot) lot.value = '';
@@ -3182,7 +3193,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 const el = document.getElementById('reg-company'); if (el) el.focus();
             };
             cancel.onclick = () => { done(false); ['reg-vehicle', 'reg-company'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; }); updateVendorInfo(); };
-            modal.onkeydown = (e) => { if (e.key === 'Enter' && !e.defaultPrevented) { e.preventDefault(); ok.click(); } };
+            modal.onkeydown = (e) => { if (e.key === 'Enter' && !e.defaultPrevented) { e.preventDefault(); if (!matched) ok.click(); } };
             modal.style.display = 'flex';
             t.focus();
         });
@@ -3316,7 +3327,7 @@ document.addEventListener('DOMContentLoaded', function() {
             };
 
             // Typed twice: the truck number and the supplier are entered again with the first entry hidden
-            if (!(await retypeVerify(data.truck_reg_number, data.company_name, data.po_number))) return;
+            if (!(await retypeVerify(data.truck_reg_number, data.company_name, data.po_number, data.lot))) return;
 
             // Second look before anything is saved: the operator reads the details back and confirms
             if (!(await confirmRegistrationDetails(data, vend.kind === 'new'))) return;
@@ -4459,7 +4470,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         6. For LOT -04. for referee challenge, the vendor must send the analysis report of the sample collected from NTPC Dadri.
                     </div>
                     <table class="vr-sig"><tr>
-                        <td><img src="assets/ntpc/sign-vijay.png" alt="" onerror="this.style.visibility='hidden'"><br>Vijay Verma<br>Manager Chemistry</td>
+                        <td><img src="assets/ntpc/sign-vijay.png" alt="" onerror="this.style.visibility='hidden'"><br>Vijay Kumar Verma<br>Manager Chemistry</td>
                         <td class="r"><img src="assets/ntpc/sign-rajeev.png" alt="" onerror="this.style.visibility='hidden'"><br>Rajeev Kumar<br>DGM Chem</td>
                     </tr></table>
                 </div>
@@ -7211,7 +7222,8 @@ document.addEventListener('DOMContentLoaded', function() {
     };
 
     // One 50 x 50 mm composite label: Test = mixing code + sample name + date; Vendor / Referee = mixing code + date + type (no supplier name).
-    function labelHtmlFor(lotId, sampleName, vendorName, group, dateStr, canvasId) {
+    function labelHtmlFor(lotId, sampleName, vendorName, group, dateStr, canvasId, lotCode) {
+        const lotTxt = lotCode ? `<div style="font-size: 11pt; font-weight: 800; font-family: monospace; color: #000; line-height: 1.1;">${esc(lotLabel(lotCode).toUpperCase())}</div>` : '';
         // The operator sees NO composite code on any composite label: Test = mixing code + date; Vendor / Referee = date + the COMPLETE vendor name + mixing code.
         // (The code is inside the QR for the scanner. The font shrinks for long vendor names so the label always fits 50 x 50 mm.)
         const v = String(vendorName || '').trim();
@@ -7219,6 +7231,7 @@ document.addEventListener('DOMContentLoaded', function() {
             return `
                 <div class="print-label-view print-label-50mm label-with-initials" style="text-align: center;">
                     <div style="font-size: 11pt; font-weight: 800; font-family: monospace; color: #000; line-height: 1.1;">MIXING CODE: ${esc(group)}</div>
+                    ${lotTxt}
                     <div style="font-size: 8pt; font-weight: bold; margin: 2px 0 3px 0; color: #000; font-family: monospace;">${esc(sampleName)}</div>
                     <div style="font-size: 12pt; font-weight: 800; margin: 0 0 2px 0; color: #000; font-family: monospace; line-height: 1;">${esc(dmy(dateStr))}</div>
                     <canvas id="${canvasId}"></canvas>
@@ -7229,6 +7242,7 @@ document.addEventListener('DOMContentLoaded', function() {
         return `
             <div class="print-label-view print-label-50mm label-with-initials" style="text-align: center;">
                 <div style="font-size: 12pt; font-weight: 800; font-family: monospace; color: #000; line-height: 1.1;">MIXING CODE: ${esc(group)}</div>
+                ${lotTxt}
                 <div style="font-size: 14pt; font-weight: 800; margin: 2px 0; color: #000; font-family: monospace; line-height: 1;">${esc(dmy(dateStr))}</div>
                 <div style="font-size: 12pt; font-weight: 800; margin: 0 0 3px 0; color: #000; font-family: monospace; line-height: 1;">${esc(type)}</div>
                 <canvas id="${canvasId}"></canvas>
@@ -7260,6 +7274,8 @@ document.addEventListener('DOMContentLoaded', function() {
         const gCodeLab2 = String(batch.daily_group_code || groupCode || 'N/A').trim().toUpperCase();
         const groupLabelText = `MIXING GROUP: ${gCodeLab2}`;
         const batchDate = batch.date || '';
+        let batchLot = batch.lot || '';
+        if (!batchLot) { try { const fb = await window.BiomassAPI.getCompositeBatchByGroupCode(gCodeLab2, batchDate); batchLot = (fb && fb.lot) || ''; } catch (e) {} }
 
         // The supplier's COMPLETE name goes on the Vendor and Referee copies only (never on the Test lot), so the stored samples can be
         // found by the supplier and similar vendor names cannot be confused. It comes from the server together with the batch.
@@ -7285,7 +7301,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         const printContainer = document.getElementById('print-section');
         // One 50 x 50 mm label for a lot (the Vendor / Referee copies also carry the supplier's complete name).
-        const labelHtml = (lotId, sampleName, withVendor, canvasId) => labelHtmlFor(lotId, sampleName, withVendor ? vendorLabel : '', gCodeLab2, batchDate, canvasId);
+        const labelHtml = (lotId, sampleName, withVendor, canvasId) => labelHtmlFor(lotId, sampleName, withVendor ? vendorLabel : '', gCodeLab2, batchDate, canvasId, batchLot);
         const drawQr = (canvasId, text) => new Promise((resolve) => {
             QRCode.toCanvas(document.getElementById(canvasId), text, { errorCorrectionLevel: 'M', width: 410, margin: 4 }, function(err) {
                 if (err) console.error(err);
@@ -8231,7 +8247,9 @@ document.addEventListener('DOMContentLoaded', function() {
         const initials = String(c.vendor_initials || '').toUpperCase(), group = String(c.mixing_code || '').toUpperCase();
         const lots = [[c.test_lot, 'TEST LOT (-T)', false], [c.referee_lot, 'REFEREE LOT (-R)', true], [c.vendor_lot, 'VENDOR LOT (-V)', true]];
         const vendorLabel = String(c.company_name || '').trim().toUpperCase() || initials;
-        const label = (lotId, name, withInit, canvasId) => labelHtmlFor(lotId, name, withInit ? vendorLabel : '', group, c.date, canvasId);
+        let cLot = c.lot || '';
+        if (!cLot) { try { const fb = await window.BiomassAPI.getCompositeBatchByGroupCode(group, c.date); cLot = (fb && fb.lot) || ''; } catch (e) {} }
+        const label = (lotId, name, withInit, canvasId) => labelHtmlFor(lotId, name, withInit ? vendorLabel : '', group, c.date, canvasId, cLot);
         const box = document.getElementById('print-section');
         box.innerHTML = lots.map((l, i) => `<div class="label-page">${label(l[0], l[1], l[2], 'super-qr-' + i)}</div>`).join('');
         for (let i = 0; i < lots.length; i++) {

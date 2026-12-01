@@ -8787,7 +8787,9 @@ document.addEventListener('DOMContentLoaded', function() {
     // ---------- Logins ----------
     // ---- Vendor website: copies the releasable truck rows to the SEPARATE vendor project (one-way; nothing is read back)
     const VS_KEY = 'BIOMASS_VENDOR_SITE';
-    const vsConf = () => { try { return JSON.parse(localStorage.getItem(VS_KEY) || 'null') || {}; } catch (e) { return {}; } };
+    // The vendor project's address and PUBLIC (anon) key are built in, so they never have to be typed again (a changed value saved below still wins).
+    const VS_DEFAULT = { url: 'https://zeyxvspkzuotfpclvbzs.supabase.co', anon: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpleXh2c3BrenVvdGZwY2x2YnpzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQwMjk3MTAsImV4cCI6MjEwOTYwNTcxMH0.oG2kHtPVU3Nt18JkvayhJMN_3xYf8HIKG4tbB_lv-fI' };
+    const vsConf = () => { let c = {}; try { c = JSON.parse(localStorage.getItem(VS_KEY) || 'null') || {}; } catch (e) {} return Object.assign({}, VS_DEFAULT, c.url && c.anon ? c : { last: c.last, count: c.count }); };
     function initVendorSiteCard() {
         const card = document.getElementById('vendor-site-card');
         if (!card || card.dataset.wired) return;

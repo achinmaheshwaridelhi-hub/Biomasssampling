@@ -2187,3 +2187,14 @@ input.weigh-ro { background: rgba(148,163,184,0.14) !important; cursor: not-allo
 .ntpc-credit b { color: #fff; font-weight: 700; }
 :root[data-theme="light"] .ntpc-credit { color: #3d4f63; text-shadow: none; }
 :root[data-theme="light"] .ntpc-credit b { color: #0f2a43; }
+
+/* Super Admin > Logins: form layout shared by the seal, lot and vendor-site panes */
+.sx-note { font-size: 0.95rem; margin-bottom: 0.9rem; color: var(--text-main, #e2e8f0); }
+.sx-row { display: flex; gap: 0.7rem; flex-wrap: wrap; align-items: flex-end; }
+.sx-field { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.78rem; font-weight: 600; color: var(--text-muted); }
+.sx-field input, .sx-field select, .sx-field textarea { padding: 0.55rem 0.7rem; font-size: 0.92rem; font-weight: 400; width: 100%; box-sizing: border-box; }
+.sx-field input[type="number"], .sx-row .sx-field input, .sx-row .sx-field select { width: auto; }
+.sx-check { display: flex; gap: 0.5rem; align-items: center; font-size: 0.88rem; margin-top: 0.7rem; color: var(--text-muted); }
+.sx-msg { font-size: 0.88rem; margin-top: 0.6rem; min-height: 1.1rem; color: var(--text-muted); }
+#tab-super-logins .sec-pane > .card + .card { margin-top: 1rem; }
+#seal-modes.rc-seg { margin-right: 0.4rem; }

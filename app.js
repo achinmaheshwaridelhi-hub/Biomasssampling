@@ -8034,6 +8034,7 @@ document.addEventListener('DOMContentLoaded', function() {
         sx$('sxd-body').onclick = sxDetailClick;
         sx$('btn-sx-health-run').onclick = renderSuperHealth;
         sx$('btn-sx-logins-refresh').onclick = renderSuperLogins;
+        sx$('sx-lg-nav').onclick = (e) => { const b = e.target.closest('button[data-lg]'); if (!b) return; sx$('sx-lg-nav').querySelectorAll('button[data-lg]').forEach(x => x.classList.toggle('active', x === b)); document.querySelectorAll('#tab-super-logins .sec-pane').forEach(p => p.classList.toggle('active', p.id === 'lg-pane-' + b.dataset.lg)); };
         sx$('btn-sx-pw-refresh').onclick = renderSuperPasswords;
         sx$('sx-pw-list').onclick = (e) => { const b = e.target.closest('button[data-pw]'); if (!b) return; if (b.dataset.act === 'show') superRevealPassword(b.dataset.pw, b.dataset.name); else superSetPassword(b.dataset.pw, b.dataset.name); };
         sx$('btn-sx-sec-refresh').onclick = renderSuperSecurity;
@@ -8832,7 +8833,7 @@ document.addEventListener('DOMContentLoaded', function() {
         try {
             const r = await window.BiomassAPI.superSealStatus();
             st.innerHTML = 'Now: <b>' + esc(SEAL_MODES[r.mode] || r.mode) + '</b> &nbsp;&bull;&nbsp; sealed ' + esc(r.sealed) + ' &nbsp;&bull;&nbsp; cleared ' + esc(r.cleared) + ' &nbsp;&bull;&nbsp; cancelled ' + esc(r.voided) + ' &nbsp;&bull;&nbsp; tamper alerts (7 days) ' + esc(r.alerts_7d) + ' &nbsp;&bull;&nbsp; a cleared seal stays valid ' + esc(r.clear_hours) + ' h';
-            box.querySelectorAll('button[data-m]').forEach(b => { b.disabled = false; b.classList.toggle('btn-primary', b.dataset.m === r.mode); b.classList.toggle('btn-secondary', b.dataset.m !== r.mode); });
+            box.querySelectorAll('button[data-m]').forEach(b => { b.disabled = false; b.classList.toggle('active', b.dataset.m === r.mode); });
             box.dataset.mode = r.mode;
         } catch (e) { st.textContent = 'Not installed yet (run db/migrations/2026-11-09_seals.sql and 2026-11-16_seals_v3.sql).'; box.querySelectorAll('button[data-m]').forEach(b => { b.disabled = true; }); }
     }
@@ -9990,6 +9991,14 @@ document.addEventListener('DOMContentLoaded', function() {
             renderExecutiveDashboardData();
         };
 
+        // a password manager / browser may drop the login name into this box and silently filter everything away: keep it empty
+        if (searchInput && !searchInput._noFill) {
+            searchInput._noFill = true; searchInput.setAttribute('name', 'exec-truck-search'); searchInput.setAttribute('autocomplete', 'off');
+            const me = (window.BiomassAPI.getCurrentUser() || {}).username || '';
+            const wipe = () => { const v = searchInput.value.trim().toLowerCase(); if (v && !searchInput._typed && (v === String(me).toLowerCase() || v === 'admin' || v === 'superadmin')) { searchInput.value = ''; renderExecutiveDashboardData(); } };
+            searchInput.addEventListener('input', (e) => { if (e.isTrusted) searchInput._typed = true; });
+            searchInput.value = ''; [300, 1000, 2500].forEach(ms => setTimeout(wipe, ms));
+        }
         if (startDateInput) startDateInput.onchange = renderExecutiveDashboardData;
         if (endDateInput) endDateInput.onchange = renderExecutiveDashboardData;
         if (companySelect) companySelect.onchange = renderExecutiveDashboardData;
@@ -10760,12 +10769,6 @@ document.addEventListener('DOMContentLoaded', function() {
     // Runs a photo through the SAME readers the app uses (MoistureOCR for the moisture meter and the red-LED fineness scale,
     // LcdWeightReader for the blue weighbridge indicator) and shows what an operator would be shown. Nothing is uploaded or stored.
     const rc = { wired: false, kind: 'auto', rows: [], busy: false, lcdReady: null, engineMsg: '' };
-    const RC_HELP = {
-        auto: 'Tries the red-LED fineness scale first, then the blue weighbridge display, then the moisture meter.',
-        moisture: 'The moisture-meter reader (value in %).',
-        fineness: 'The fineness scale reader exactly as the Lab-1 login uses it (kg, 3 decimals; includes the examples learned in Reader training).',
-        weighbridge: 'The weighbridge indicator reader (blue digits, kg in 10-kg steps) - the reader built from the weighment-scale photos; it is not yet used by the Weighment login.'
-    };
     const rcEl = (id) => document.getElementById(id);
     function rcLoadScript(src) {
         return new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = src; sc.onload = res; sc.onerror = () => rej(new Error('Could not load ' + src)); document.head.appendChild(sc); });
@@ -10781,7 +10784,7 @@ document.addEventListener('DOMContentLoaded', function() {
     function initReaderCheck() {
         if (!rc.wired) {
             rc.wired = true;
-            rcEl('rc-kind').onclick = (e) => { const b = e.target.closest('button[data-k]'); if (!b) return; rc.kind = b.dataset.k; rcEl('rc-kind').querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b)); rcEl('rc-kind-help').textContent = RC_HELP[rc.kind]; };
+            rcEl('rc-kind').onclick = (e) => { const b = e.target.closest('button[data-k]'); if (!b) return; rc.kind = b.dataset.k; rcEl('rc-kind').querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b)); };
             rcEl('rc-file').onchange = (e) => { const fs = [...e.target.files]; e.target.value = ''; rcRun(fs); };
             const drop = rcEl('rc-drop');
             ['dragenter', 'dragover'].forEach(n => drop.addEventListener(n, (e) => { e.preventDefault(); drop.classList.add('over'); }));
@@ -10790,7 +10793,6 @@ document.addEventListener('DOMContentLoaded', function() {
             rcEl('btn-rc-clear').onclick = () => { rc.rows.forEach(r => URL.revokeObjectURL(r.url)); rc.rows = []; rcRender(); };
             rcEl('btn-rc-export').onclick = rcExport;
             rcEl('rc-body').addEventListener('input', (e) => { const i = e.target.dataset && e.target.dataset.exp; if (i === undefined) return; rc.rows[Number(i)].expected = e.target.value.trim(); rcRender(true); });
-            rcEl('rc-kind-help').textContent = RC_HELP.auto;
         }
         rcEl('rc-engine').textContent = 'Loading the readers...';
         const parts = [];
@@ -10806,6 +10808,18 @@ document.addEventListener('DOMContentLoaded', function() {
     async function rcReadOne(file, url, kind) {
         const MO = window.MoistureOCR, dec = (window.MeterAutoRead || {}).weightDecimals;
         const norm = (reader, r, unit, extra) => ({ reader: reader, value: r && r.value != null && isFinite(Number(r.value)) ? Number(r.value) : null, shown: r && r.value != null ? String(r.value) : '', unit: unit, conf: r ? Math.round(r.conf) : null, path: (r && r.meter) || '', crop: (r && r.crop) || '', notes: (extra && extra.notes) || '', fallback: !!(extra && extra.fallback) });
+        if (kind === 'seal') {          // read-only: the seal is decoded and looked up, nothing is scanned, used or changed
+            const tok = await window.SealCode.decodeFile(file);
+            if (!tok) return { reader: 'Seal code', value: null, shown: '', unit: '', conf: null, path: '', crop: '', notes: '', seal: 'none' };
+            let f = null; try { f = await window.BiomassAPI.adminSealFind({ token: tok }); } catch (e) { /* look-up failed: the pattern was still read */ }
+            const found = !!(f && f.success && f.found), ST = { GENERATED: 'unused', SCANNED: 'scanned', USED: 'used', VOIDED: 'discarded' };
+            return { reader: 'Seal code', value: found ? Number(f.serial) : null, shown: found ? String(f.serial) : '', unit: '', conf: 100, path: found ? (String(f.lot || '') + ' \u00b7 ' + (ST[f.status] || f.status)) : '', crop: '', notes: '', seal: found ? 'ok' : 'unknown' };
+        }
+        if (kind === 'auto' && window.SealCode) {      // a seal tag is tried first (quick); if none is found the meter readers follow
+            let tok = null; try { tok = await window.SealCode.decodeFile(file); } catch (e) { /* not a seal */ }
+            if (tok) return rcReadOne(file, url, 'seal');
+        }
+        if (location.protocol === 'file:' && kind !== 'seal') throw new Error('Open the app from its web address (or localhost), not as a file from the disk: the meter readers need that to start. Seal photos work either way.');
         if (kind === 'weighbridge' || kind === 'auto') {
             const img = await rcOpen(url);
             if (kind === 'auto') {
@@ -10841,6 +10855,9 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     function rcVerdict(r) {
         if (r.err) return ['no', 'The reader could not run: ' + r.err];
+        if (r.seal === 'none') return ['no', 'No seal found in the photo'];
+        if (r.seal === 'unknown') return ['unsure', 'Seal pattern read, but it is not a code made by this app'];
+        if (r.seal === 'ok') return ['ok', 'Seal read. Nothing was marked as used'];
         if (r.value === null) return ['no', 'No reading found - the operator would be asked to retake the photo'];
         if (r.conf >= window.MoistureOCR.MIN_CONFIDENCE) return ['ok', 'Shown as a clear reading (the operator presses "Yes, use this value")'];
         return ['unsure', 'Shown as "Not sure" - the operator can still accept it by confirming in a pop-up'];
@@ -10862,7 +10879,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 return `<tr><td><img class="rc-thumb" src="${r.url}" alt=""><small style="color:#94a3b8; overflow-wrap:anywhere;">${esc(r.name)}</small></td>` +
                     `<td>${esc(r.reader || '-')}${r.path ? `<br><small style="color:#94a3b8;">${esc(r.path)}</small>` : ''}${r.crop ? `<img class="rc-crop" src="${r.crop}" alt="what the reader looked at">` : ''}${r.notes ? `<br><small style="color:#fbbf24;">${esc(r.notes)}</small>` : ''}</td>` +
                     `<td><span class="rc-val">${r.value === null ? '&ndash;' : esc(r.shown)}</span> <small>${r.value === null ? '' : esc(r.unit)}</small><br><small style="color:#94a3b8;">${r.seconds} s</small></td>` +
-                    `<td>${r.conf === null ? '&ndash;' : r.conf + ' %'}</td><td style="color:${col};">${esc(v[1])}</td>` +
+                    `<td>${(r.conf === null || r.conf === undefined) ? '&ndash;' : r.conf + ' %'}</td><td style="color:${col};">${esc(v[1])}</td>` +
                     `<td><input class="rc-exp" type="text" inputmode="decimal" data-exp="${i}" value="${esc(r.expected)}" placeholder="real value"></td><td data-right="${i}">${rcRight(r)}</td></tr>`;
             }).join('');
         }

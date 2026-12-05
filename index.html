@@ -30,9 +30,9 @@
     <meta http-equiv="Expires" content="0">
     <!-- Premium Stylesheet -->
     <script>try{var t=localStorage.getItem("BIOMASS_THEME");if(t==="light")document.documentElement.setAttribute("data-theme","light")}catch(e){}</script>
-    <link rel="stylesheet" href="theme-light.css?v=20261201_v105">
-    <link rel="stylesheet" href="style.css?v=20261201_v105">
-    <link rel="stylesheet" href="seal-gate.css?v=20261201_v105">
+    <link rel="stylesheet" href="theme-light.css?v=20261205_v107">
+    <link rel="stylesheet" href="style.css?v=20261205_v107">
+    <link rel="stylesheet" href="seal-gate.css?v=20261205_v107">
     <!-- Chart.js 4.4.4 for the Executive Management Dashboard: the app's own copy (no outside server is trusted) -->
     <script src="lib/chart.umd.min.js"></script>
 </head>
@@ -139,6 +139,7 @@
                 </div>
                     </div>
                 </div>
+                <div class="ntpc-credit">Developed by <b>Achin Maheshwari</b></div>
             </div>
         </section>
 
@@ -421,6 +422,7 @@
                                     <th>Date</th>
                                     <th>Supplier / Challan</th>
                                     <th>Truck No / Driver</th>
+                                    <th>Mixing Code</th>
                                     <th>Net (MT)</th>
                                     <th>Moisture %</th>
                                     <th>TM %</th>
@@ -431,7 +433,7 @@
                                 </tr>
                             </thead>
                             <tbody id="exec-consignments-table-body">
-                                <tr><td colspan="10" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">Loading consignment records...</td></tr>
+                                <tr><td colspan="11" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">Loading consignment records...</td></tr>
                             </tbody>
                         </table>
                     </div>
@@ -658,10 +660,7 @@
                         <h3 class="card-title" style="margin: 0;">Bottom sample requests</h3>
                         <button type="button" class="btn btn-secondary btn-sm" id="btn-bottom-refresh">Refresh</button>
                     </div>
-                    <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 1rem;">
-                        When the unloading team asks for a truck to be sampled separately, it appears here highlighted. Generating the QR creates a new sample for that truck
-                        (it is tested on its own for GCV and ash) and takes the truck's original sample out of the composite mixture.
-                    </p>
+                    
                     <div id="bottom-list"></div>
                 </div>
             </div>
@@ -970,7 +969,7 @@
 
                     <div class="card" data-ftgroup="seal-tabs" data-ftab="gen">
                         <h3 class="card-title">Seal codes (tags for the sample seals)</h3>
-                        <p style="font-size:0.85rem; color: var(--text-muted); margin-bottom: 1rem;">The app makes the seal codes. They can be read only by this app, never by a phone or scanner app. Generate a lot, download each code as a PNG image (or a print sheet) and give them for printing. A code is marked used when the lab scans it.</p>
+                        
                         <div id="seal-stock-line" style="font-weight:600; margin-bottom:0.75rem;"></div>
                         <div id="seal-low-banner" style="display:none; background:#7f1d1d; color:#fff; border-radius:8px; padding:0.65rem 0.9rem; margin-bottom:0.9rem; font-weight:700;"></div>
                         <h4 style="margin-bottom:0.5rem;">Generate a new lot</h4>
@@ -987,7 +986,7 @@
 
                     <div class="card ftab-off" data-ftgroup="seal-tabs" data-ftab="look">
                         <h3 class="card-title">Seal look-up with full history</h3>
-                        <p style="font-size:0.85rem; color: var(--text-muted); margin-bottom: 0.8rem;">Snap a photo of a seal (or type its serial number) to see what it is: lot, status, the truck it is linked to, who scanned it and every event. <b>Looking up never marks a seal as scanned.</b></p>
+                        
                         <div class="grid-3">
                             <div class="form-group"><label>Scan a seal</label><button type="button" class="btn btn-secondary" id="seal-look-scan" style="height: 2.75rem;">Snap photo of the seal</button><input type="file" id="seal-look-file" accept="image/*" capture="environment" style="display:none"></div>
                             <div class="form-group"><label for="seal-look-serial">or its serial number</label><input type="number" id="seal-look-serial" min="1" placeholder="e.g. 105"></div>
@@ -999,7 +998,7 @@
 
                     <div class="card ftab-off" data-ftgroup="seal-tabs" data-ftab="link">
                         <h3 class="card-title">Link a seal to a truck</h3>
-                        <p style="font-size:0.85rem; color: var(--text-muted); margin-bottom: 0.8rem;">If a seal is lost or was linked to the wrong sample, link any unused seal straight to the truck so the work does not stop. A seal that is already linked is moved to the new truck. Every link is written to the audit log with your reason.</p>
+                        
                         <div class="grid-3">
                             <div class="form-group"><label>Scan the seal</label><button type="button" class="btn btn-secondary" id="seal-link-scan" style="height: 2.75rem;">Snap photo of the seal</button><input type="file" id="seal-link-file" accept="image/*" capture="environment" style="display:none"></div>
                             <div class="form-group"><label for="seal-link-serial">or its serial number</label><input type="number" id="seal-link-serial" min="1" placeholder="e.g. 105"></div>
@@ -1021,7 +1020,7 @@
 
                     <div class="card ftab-off" data-ftgroup="seal-tabs" data-ftab="reg">
                         <h3 class="card-title">Seal register</h3>
-                        <p style="font-size:0.85rem; color: var(--text-muted); margin-bottom: 0.8rem;">Every seal code with its status and what it is linked to (Lab 1 sample seal or Lab 2 composite seal, and the truck).</p>
+                        
                         <div class="grid-3">
                             <div class="form-group"><label for="seal-reg-status">Status</label><select id="seal-reg-status"><option value="">All</option><option value="GENERATED">Unused</option><option value="SCANNED">Scanned, not linked yet</option><option value="USED">Used</option><option value="VOIDED">Discarded</option></select></div>
                             <div class="form-group"><label for="seal-reg-kind">Used for</label><select id="seal-reg-kind"><option value="">All</option><option value="LAB">Lab 1 sample seal</option><option value="COMP">Lab 2 composite seal</option></select></div>
@@ -1211,7 +1210,7 @@
                 </div>
                 <div class="card" id="lots-card" style="margin-top: 1.5rem;">
                     <h3 class="card-title" style="margin-bottom: 0.4rem;">Lots</h3>
-                    <p style="font-size:.9rem;color:#94a3b8;margin:0 0 .7rem;">A new lot works like an existing one: &ldquo;like Lot 4&rdquo; = no moisture rejection, sulphur and VM recorded; &ldquo;like Lot 2 / 3&rdquo; = moisture of 14 % or more is rejected. The new lot appears by itself in every login (entry, reports, vendors, mixing).</p>
+                    <p style="font-size:.9rem;color:#94a3b8;margin:0 0 .7rem;">Like Lot 4: no moisture rejection, sulphur and VM recorded. Like Lot 2 / 3: moisture of 14 % or more is rejected.</p>
                     <div class="table-responsive"><table data-nopage style="min-width:0;"><thead><tr><th>Lot</th><th>Works like</th><th>Active vendors</th></tr></thead><tbody id="lots-table"></tbody></table></div>
                     <div style="margin-top:1rem;border-top:1px solid var(--border-color);padding-top:.8rem;">
                         <div style="font-weight:700;margin-bottom:.4rem;">Create a new lot, or add vendors to a lot</div>
@@ -1454,11 +1453,7 @@
             <div id="tab-admin-training" class="tab-content">
                 <div class="card">
                     <h3 class="card-title">Reader training &mdash; learn from the photos the reader was not sure about</h3>
-                    <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.9rem;">
-                        When the reader is <b>less than 50 % sure</b> about a meter / scale photo and the operator then <b>confirms the number</b>, the photo and that value are kept here (they are never deleted by the photo clean-up).
-                        Tick the photos whose confirmed value you trust, press <b>Learn</b>, check the proof, and <b>Publish</b>: every Lab-1 device then reads better, without a redeploy, and you can go back to an earlier version at any time.
-                        The <b>fineness-weight reader</b> learns from these photos. The <b>moisture reader</b> cannot learn from photos; its photos are only kept so you can see how it does.
-                    </p>
+                    <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.9rem;">Photos the reader was under 50 % sure about, kept for training. Tick the ones you trust, Learn, then Publish.</p>
                     <div id="rt-tiles" class="mixsearch-info"></div>
                     <div id="rt-verdict" style="font-size: 0.9rem; margin-bottom: 0.7rem;"></div>
                     <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.88rem; cursor: pointer;">
@@ -1484,18 +1479,11 @@
                 </div>
                 <div class="card" id="rt-space-card">
                     <h3 class="card-title">Storage used by the training photos</h3>
-                    <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.8rem;">
-                        Each kept photo is a separate copy (the lab record keeps its own photo, which is not touched here). Once the reader has learned and only 1&ndash;2 unsure readings still appear in a week or a month, delete the training photos to free the space.
-                        What the reader has learned stays: it is stored as small digit samples, not as photos.
-                    </p>
+                    
                     <div id="rt-space" style="font-size: 0.9rem; margin-bottom: 0.8rem;">Loading...</div>
                     <div style="background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.35); border-radius: 8px; padding: 0.7rem 0.8rem; margin-bottom: 0.8rem;">
                         <b>Download the training set and free the space</b>
-                        <p style="font-size: 0.85rem; color: var(--text-muted); margin: 0.3rem 0 0.6rem;">
-                            Saves ONE zip file with the training photos (up to 200 at a time, oldest first) and a <code>labels.csv</code> with what the operators confirmed
-                            (reading type, confirmed value, how sure the reader was, date) &mdash; no supplier, vehicle or operator names. The zip is checked for damage before it is saved.
-                            Then you are asked once more; only after you say yes are exactly those photos deleted from Storage. Send the zip to be used for offline reader training.
-                        </p>
+                        
                         <button type="button" class="btn btn-primary btn-sm" id="rt-export">Download the training set (zip) and free the space</button>
                     </div>
                     <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
@@ -1514,10 +1502,7 @@
             <div id="tab-admin-vendors" class="tab-content">
                 <div class="card">
                     <h3 class="card-title">Vendors &mdash; Lot 2, Lot 3, Lot 4 and Lot 4A</h3>
-                    <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 1rem;">
-                        Add a vendor, change its name or PO, <b>retire</b> it (it stays for old trucks and reports but can no longer be booked at the gate) or delete it (only possible while it has no trucks).
-                        A vendor that books under both lots has one entry per lot. You can also download everything as an Excel sheet, edit it there and upload it back.
-                    </p>
+                    
                     <div class="vd-toolbar">
                         <div class="sx-chips" id="vd-lot-chips" style="margin: 0;">
                             <button type="button" class="sx-fchip active" data-v="ALL">All lots</button>
@@ -1553,10 +1538,7 @@
             <div id="tab-admin-settings" class="tab-content">
                 <div class="card" id="storage-card">
                     <h3 class="card-title">Photo storage (Supabase Storage)</h3>
-                    <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 1rem;">
-                        Evidence photos are kept in Supabase Storage (free plan: 1 GB). When it gets close to full, the oldest photos can be deleted to make room.
-                        The records stay; only the picture is removed. Photos from the last 60 days and photos of lots with an open referee challenge are never deleted.
-                    </p>
+                    
                     <div style="background: rgba(255,255,255,0.08); border-radius: 8px; height: 18px; overflow: hidden; margin-bottom: 0.5rem;">
                         <div id="storage-bar" style="height: 100%; width: 0%; background: #10b981; transition: width 0.4s;"></div>
                     </div>
@@ -1578,10 +1560,7 @@
                 </div>
                 <div class="card" id="mixreset-card">
                     <h3 class="card-title">Mixing scans &mdash; reset a mixing code</h3>
-                    <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 1rem;">
-                        The Fineness technician cannot undo a mixing scan. If a container was scanned by mistake, reset <b>all</b> scans of that mixing code here so they can be scanned again.
-                        Not possible once the composite has been generated.
-                    </p>
+                    <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 1rem;">Reset the scans of a mixing code if a container was scanned by mistake.</p>
                     <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: flex-end;">
                         <label style="display: flex; flex-direction: column; font-size: 0.75rem; gap: 2px;">Date
                             <input type="date" id="mixreset-date" style="padding: 0.45rem;"></label>
@@ -1593,9 +1572,7 @@
                 </div>
                 <div class="card">
                     <h3 class="card-title">Database &amp; System Infrastructure Status</h3>
-                    <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 1.25rem;">
-                        Live status and connectivity monitor for PostgreSQL &amp; Supabase cloud backend.
-                    </p>
+                    
                     <div class="grid-2">
                         <div style="background: rgba(15, 23, 42, 0.8); border: 1px solid var(--border-color); border-radius: 8px; padding: 1.25rem;">
                             <h4 style="margin: 0 0 0.5rem; font-size: 0.95rem; color: #60a5fa;">Supabase Database Connection</h4>
@@ -1605,15 +1582,6 @@
                                 <span style="font-size: 0.85rem; font-weight: 700; color: #10b981;">CONNECTED &amp; ACTIVE</span>
                             </div>
                             <button class="btn btn-secondary btn-sm" id="btn-settings-test-connection" style="background: #3b82f6; color: white; border: none;">Test API Response Latency</button>
-                        </div>
-                        <div style="background: rgba(15, 23, 42, 0.8); border: 1px solid var(--border-color); border-radius: 8px; padding: 1.25rem;">
-                            <h4 style="margin: 0 0 0.5rem; font-size: 0.95rem; color: #e2e8f0;">Security &amp; Blind Testing Controls</h4>
-                            <p style="font-size: 0.82rem; color: #94a3b8; line-height: 1.6; margin: 0;">
-                                • Cryptographic salt: <code>AES-GCM 256-bit</code><br>
-                                • Rejection threshold: <code>Moisture &gt;= 14.0%</code><br>
-                                • Anti-tamper weight lock: <code>Enabled (Role Enforced)</code><br>
-                                • Session persistence: <code>Active SessionStorage</code>
-                            </p>
                         </div>
                     </div>
                     <div id="settings-connection-status" style="display: none; margin-top: 1.5rem; padding: 1rem; border-radius: 6px; font-size: 0.85rem; border: 1px solid transparent; line-height: 1.5;"></div>
@@ -1718,7 +1686,7 @@
                     </div>
                     <div class="card" data-ftgroup="lab1-tabs" data-ftab="cseals" style="margin-bottom: 0;">
                         <h3 class="card-title">Composite seals: scan before mixing</h3>
-                        <p style="font-size:.88rem;color:var(--text-muted);margin-bottom:.5rem;">Scan the seal tag of every sample received. When all are scanned and you are satisfied, press Start mixing to break the seals and open the Mixing scan.</p>
+                        
                         <div id="lab1-cseal-tray"></div>
                         <div id="lab1-cseal-start" style="margin-top:.8rem;"></div>
                     </div>
@@ -1864,11 +1832,7 @@
                     <!-- Mixing scan: Fineness login only. Shows the mixing code + INCLUDE / EXCLUDE for each container the technician segregates. -->
                     <div class="card" id="mixscan-card" data-ftgroup="lab1-tabs" data-ftab="mix" style="display: none; margin-bottom: 0; border: 1px solid rgba(245, 158, 11, 0.55);">
                         <h3 class="card-title">Mixing Scan &mdash; segregate for composite</h3>
-                        <p style="font-size: 0.85rem; margin-bottom: 0.9rem; color: #94a3b8;">
-                            Scan each Sample-1 container you are sorting for mixing. The screen shows its <strong>Mixing Code</strong> and whether to
-                            <strong style="color:#10b981;">INCLUDE</strong> it in the mix or <strong style="color:#ef4444;">EXCLUDE</strong> it (set aside).
-                            Lab Station 2 can generate the composite only after <em>all</em> accepted containers of that mixing code are scanned here.
-                        </p>
+                        
                         <div class="scan-trigger-section" id="mixscan-trigger">
                             <div class="scan-icon">&#128247;</div>
                             <div>
@@ -1967,7 +1931,7 @@
                                 <span>TM &mdash; mean moisture of this composite:</span>
                                 <strong id="lab2-tm" style="color: var(--primary); font-size: 1.15rem;">--</strong>
                             </div>
-                            <p style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 0.75rem;">Enter the <b>air-dried (AD)</b> values. The system calculates X = (100 &minus; TM) / (100 &minus; AD Moisture) and the as-received (ARB) values.</p>
+                            
                             <div class="grid-2">
                                 <div class="form-group">
                                     <label for="lab2-ad-moisture">AD Moisture (%)</label>
@@ -2013,10 +1977,7 @@
                     <!-- Blind Scan-Driven Composite Mixing Panel -->
                     <div class="card" data-ftgroup="lab2-tabs" data-ftab="mix" style="margin-bottom: 0;">
                         <h3 class="card-title">Composite Mixing &mdash; Generate &amp; Reprint</h3>
-                        <p style="font-size: 0.85rem; margin-bottom: 1rem; color: #94a3b8;">
-                            The containers are scanned in the <strong>Fineness login</strong>. A mixing code unlocks here once <strong>all its accepted samples</strong> have been scanned there.
-                            A composite can be generated <strong>only once</strong> per mixing code; after that you can only reprint its labels.
-                        </p>
+                        
 
                         <!-- Filter: date range + mixing-code search (default: today) -->
                         <div id="lab2-filter-bar" style="display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: flex-end; margin-bottom: 0.6rem;">
@@ -2364,10 +2325,10 @@
 
     <!-- App JavaScript files -->
     <script src="lib/zip-store.js?v=20261103_v64" onerror="alert('CRITICAL: lib/zip-store.js failed to load!')"></script>
-    <script src="lib/seal-code.js?v=20261201_v105"></script>
-    <script src="seal-gate.js?v=20261201_v105"></script>
-    <script src="api.js?v=20261201_v105" onerror="alert('CRITICAL: api.js failed to load!')"></script>
-    <script src="app.js?v=20261201_v105" onerror="alert('CRITICAL: app.js failed to load!')"></script>
+    <script src="lib/seal-code.js?v=20261205_v107"></script>
+    <script src="seal-gate.js?v=20261205_v107"></script>
+    <script src="api.js?v=20261205_v107" onerror="alert('CRITICAL: api.js failed to load!')"></script>
+    <script src="app.js?v=20261205_v107" onerror="alert('CRITICAL: app.js failed to load!')"></script>
 
     <!-- MOBILE/APK FIX: make every table horizontally scrollable inside its card -->
     <script>

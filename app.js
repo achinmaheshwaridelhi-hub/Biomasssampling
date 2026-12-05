@@ -8816,10 +8816,12 @@ document.addEventListener('DOMContentLoaded', function() {
                     const secret = document.getElementById('vs-secret').value;
                     if (!secret) throw new Error('Type the vendor site secret.');
                     const rows = await window.BiomassAPI.superVendorExport(120);
-                    const res = await fetch(c.url + '/rest/v1/rpc/vp_ingest', { method: 'POST', headers: { apikey: c.anon, Authorization: 'Bearer ' + c.anon, 'Content-Type': 'application/json' }, body: JSON.stringify({ p: { secret, rows } }) });
+                    // every active vendor with a PO: the vendor site creates a login (PO number) for each one that has none yet
+                    let vendors = []; try { vendors = (await window.BiomassAPI.adminVendors()).filter(v => v.active && String(v.po_number || '').trim()).map(v => ({ po: String(v.po_number).trim(), name: v.name })); } catch (e) { /* trucks are still published */ }
+                    const res = await fetch(c.url + '/rest/v1/rpc/vp_ingest', { method: 'POST', headers: { apikey: c.anon, Authorization: 'Bearer ' + c.anon, 'Content-Type': 'application/json' }, body: JSON.stringify({ p: { secret, rows, vendors } }) });
                     const out = await res.json().catch(() => ({}));
                     if (!res.ok || !out || out.success === false) throw new Error((out && (out.message || out.error)) || 'The vendor site refused the upload.');
-                    c.last = new Date().toLocaleString('en-IN'); c.count = rows.length; localStorage.setItem(VS_KEY, JSON.stringify(c)); paint();
+                    c.last = new Date().toLocaleString('en-IN'); c.count = rows.length; c.newLogins = out.new_logins || 0; if (out.new_logins) alert(out.new_logins + ' new vendor login(s) were created on the vendor site (user name = PO number, starting password as set by the vendor-site admin).'); localStorage.setItem(VS_KEY, JSON.stringify(c)); paint();
                 } });
         };
     }
@@ -10075,6 +10077,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     <td><strong>${r.truck_id || '-'}</strong></td>
                     <td>${r.company_name || '-'}</td>
                     <td>${r.truck_reg_number || '-'}</td>
+                    <td>${esc(r.mixing_group_code || '-')}</td>
                     <td>${r.invoice_no || r.challan_no || '-'}</td>
                     <td>${num(r.moisture_pct) !== null ? num(r.moisture_pct) + '%' : 'Pending'}</td>
                     <td>${num(r.fineness_value) !== null ? num(r.fineness_value) + '%' : 'Pending'}</td>
@@ -10115,6 +10118,7 @@ document.addEventListener('DOMContentLoaded', function() {
                             <th>Truck ID</th>
                             <th>Supplier</th>
                             <th>Vehicle Reg</th>
+                            <th>Mixing Code</th>
                             <th>Invoice / Challan No.</th>
                             <th>Moisture %</th>
                             <th>Fineness %</th>
@@ -10196,6 +10200,8 @@ document.addEventListener('DOMContentLoaded', function() {
             // Fetch data from API
             const dashData = window.BiomassAPI.getAllDashboardData ? await window.BiomassAPI.getAllDashboardData() : { trucks: await window.BiomassAPI.getTrucks(), lab1: [], composites: [] };
             const trucks = dashData.trucks || [];
+            const bottomOfDash = {};
+            (dashData.bottom_trucks || []).forEach(b => { if (b.bottom_of && !bottomOfDash[b.bottom_of]) bottomOfDash[b.bottom_of] = b; });      // newest bottom sample first: its group replaces the original group
             const lab1Results = dashData.lab1 || [];
             const composites = dashData.composites || [];
 
@@ -10263,6 +10269,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
                 return {
                     ...t,
+                    mixing_group_code: bottomOfDash[t.truck_id] ? (bottomOfDash[t.truck_id].daily_group_code || '') : (t.daily_group_code || ''),
                     moisture_pct: moisture,
                     fineness_value: fineness,
                     gcv_value: gcv,
@@ -10523,7 +10530,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (countInfo) countInfo.textContent = `Showing ${records.length} consignments`;
 
         if (records.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="10" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">No consignments match current filters.</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="11" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">No consignments match current filters.</td></tr>`;
             return;
         }
 
@@ -10540,6 +10547,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     <td>${dateStr}</td>
                     <td class="cell-wrap"><strong>${esc(r.company_name || '-')}</strong><small>Challan ${esc(r.invoice_no || r.challan_no || '-')}</small></td>
                     <td class="cell-wrap"><strong>${esc(r.truck_reg_number || r.truck_id || '-')}</strong><small>${esc(r.driver_name || '-')}</small></td>
+                    <td><strong>${esc(r.mixing_group_code || '-')}</strong></td>
                     <td><strong>${r.net_weight_mt > 0 ? r.net_weight_mt.toFixed(2) + ' MT' : '-'}</strong></td>
                     <td>${r.moisture_pct !== null ? r.moisture_pct + '%' : '-'}</td>
                     <td>${r.tm !== null && r.tm !== undefined ? r.tm.toFixed(2) + '%' : '-'}</td>
@@ -10577,6 +10585,7 @@ document.addEventListener('DOMContentLoaded', function() {
             { header: 'Lot',             width: 9  },
             { header: 'PO No.',          width: 13 },
             { header: 'Truck Reg No.',   width: 14 },
+            { header: 'Mixing Code',     width: 13 },
             { header: 'Driver',          width: 16 },
             { header: 'Gross Wt (kg)',   width: 12 },
             { header: 'Tare Wt (kg)',    width: 12 },
@@ -10657,6 +10666,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 rec.lot || '-',
                 rec.po_number || '-',
                 rec.truck_reg_number || '-',
+                rec.mixing_group_code || '-',
                 rec.driver_name || '-',
                 Number(rec.gross_weight) || 0,
                 Number(rec.tare_weight) || 0,

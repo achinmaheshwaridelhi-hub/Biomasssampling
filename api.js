@@ -605,7 +605,7 @@
 
         async getAllDashboardData() {
             const d = await rpc('bm_admin_dashboard', {});
-            return { trucks: d.trucks || [], lab1: d.lab1 || [], composites: d.composites || [] };
+            return { trucks: d.trucks || [], lab1: d.lab1 || [], composites: d.composites || [], bottom_trucks: d.bottom_trucks || [] };
         },
 
         async getAdminReport(companyName, date, dateTo) {

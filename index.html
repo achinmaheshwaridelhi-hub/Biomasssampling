@@ -30,9 +30,9 @@
     <meta http-equiv="Expires" content="0">
     <!-- Premium Stylesheet -->
     <script>try{var t=localStorage.getItem("BIOMASS_THEME");if(t==="light")document.documentElement.setAttribute("data-theme","light")}catch(e){}</script>
-    <link rel="stylesheet" href="theme-light.css?v=20261208_v110">
-    <link rel="stylesheet" href="style.css?v=20261208_v110">
-    <link rel="stylesheet" href="seal-gate.css?v=20261208_v110">
+    <link rel="stylesheet" href="theme-light.css?v=20261211_v113">
+    <link rel="stylesheet" href="style.css?v=20261211_v113">
+    <link rel="stylesheet" href="seal-gate.css?v=20261211_v113">
     <!-- Chart.js 4.4.4 for the Executive Management Dashboard: the app's own copy (no outside server is trusted) -->
     <script src="lib/chart.umd.min.js"></script>
 </head>
@@ -1211,6 +1211,34 @@
                                 </div>
                             </div>
                             <div class="card">
+                                <h3 class="card-title">Rescue: waive the seal of a truck</h3>
+                                <div class="sx-row">
+                                    <label class="sx-field" style="flex:1 1 260px;">Trucks waiting for a seal<select id="sr-pick"></select></label>
+                                    <button type="button" class="btn btn-primary" id="sr-waive">Waive seal</button>
+                                    <button type="button" class="btn btn-secondary" id="sr-find">Refresh</button>
+                                </div>
+                                <div class="table-responsive"><table data-nopage style="min-width:0;"><thead><tr><th>Date</th><th>Waived truck</th><th>Vendor</th><th></th></tr></thead><tbody id="sr-rows"></tbody></table></div>
+                                <div id="sr-msg" class="sx-msg"></div>
+                            </div>
+                            <div class="card">
+                                <h3 class="card-title">Rescue: release a stuck seal</h3>
+                                <div class="sx-row">
+                                    <label class="sx-field">Seal serial<input type="number" id="sr-serial" min="1" style="width:130px;"></label>
+                                    <label class="sx-field">or photo of the tag<input type="file" id="sr-photo" accept="image/*"></label>
+                                    <button type="button" class="btn btn-primary" id="sr-look">Check seal</button>
+                                </div>
+                                <div id="sr-seal" class="sx-msg"></div>
+                            </div>
+                            <div class="card">
+                                <h3 class="card-title">Rescue: damaged or misprinted tag</h3>
+                                <div class="sx-row">
+                                    <label class="sx-field">Photo of the tag<input type="file" id="sm-photo" accept="image/*"></label>
+                                    <button type="button" class="btn btn-secondary" id="sm-corners" disabled>Mark the 4 corners</button>
+                                </div>
+                                <canvas id="sm-canvas" style="display:none; max-width:100%; height:auto; border-radius:8px; cursor:crosshair; touch-action:manipulation;"></canvas>
+                                <div id="sm-out" class="sx-msg"></div>
+                            </div>
+                            <div class="card">
                                 <h3 class="card-title">Seal images</h3>
                                 <div class="sx-row">
                                     <label class="sx-field">From serial<input type="number" id="seal-sdl-from" min="1" value="1" style="width:120px;"></label>
@@ -1855,7 +1883,7 @@
                             </div>
                         </div>
                         <div style="display: flex; gap: 0.5rem; margin: 0.6rem 0; flex-wrap: wrap;">
-                            <input type="text" id="mixscan-manual-input" placeholder="Or type / USB-scan S1-XXXXXX" autocomplete="off" style="flex: 2; min-width: 180px; padding: 0.5rem; background: rgba(0,0,0,0.2); border: 1px solid var(--border-color); color: #fff; border-radius: 6px;">
+                            <input type="text" id="mixscan-manual-input" placeholder="Or type / USB-scan the container code" autocomplete="off" style="flex: 2; min-width: 180px; padding: 0.5rem; background: rgba(0,0,0,0.2); border: 1px solid var(--border-color); color: #fff; border-radius: 6px;">
                             <button type="button" class="btn btn-secondary" id="btn-mixscan-manual" style="flex: 1; min-width: 80px;">Check</button>
                         </div>
                         <div id="mixscan-feedback" style="display: none; padding: 0.9rem; border-radius: 8px; margin-bottom: 1rem; font-size: 0.95rem; line-height: 1.5;"></div>
@@ -2339,10 +2367,10 @@
 
     <!-- App JavaScript files -->
     <script src="lib/zip-store.js?v=20261103_v64" onerror="alert('CRITICAL: lib/zip-store.js failed to load!')"></script>
-    <script src="lib/seal-code.js?v=20261208_v110"></script>
-    <script src="seal-gate.js?v=20261208_v110"></script>
-    <script src="api.js?v=20261208_v110" onerror="alert('CRITICAL: api.js failed to load!')"></script>
-    <script src="app.js?v=20261208_v110" onerror="alert('CRITICAL: app.js failed to load!')"></script>
+    <script src="lib/seal-code.js?v=20261211_v113"></script>
+    <script src="seal-gate.js?v=20261211_v113"></script>
+    <script src="api.js?v=20261211_v113" onerror="alert('CRITICAL: api.js failed to load!')"></script>
+    <script src="app.js?v=20261211_v113" onerror="alert('CRITICAL: app.js failed to load!')"></script>
 
     <!-- MOBILE/APK FIX: make every table horizontally scrollable inside its card -->
     <script>

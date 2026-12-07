@@ -2198,3 +2198,9 @@ input.weigh-ro { background: rgba(148,163,184,0.14) !important; cursor: not-allo
 .sx-msg { font-size: 0.88rem; margin-top: 0.6rem; min-height: 1.1rem; color: var(--text-muted); }
 #tab-super-logins .sec-pane > .card + .card { margin-top: 1rem; }
 #seal-modes.rc-seg { margin-right: 0.4rem; }
+
+/* tablet / laptop: the lab screens use the width of the screen (cards used to shrink to the width of their text) */
+.lab-layout.has-ftabs { align-items: stretch; width: 100%; max-width: 1100px; margin: 0 auto; }
+.lab-layout.has-ftabs > .ftabs { align-self: flex-start; }
+@media (max-width: 600px) { .lab-layout.has-ftabs > .ftabs { align-self: stretch; } }
+.sg-agetoggle { margin-bottom: .7rem; flex-wrap: wrap; }

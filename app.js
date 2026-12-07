@@ -1152,6 +1152,17 @@ document.addEventListener('DOMContentLoaded', function() {
         box.innerHTML = html;
     }
 
+    // The operator never sees sample numbers: containers are shown as Truck-1, Truck-2 ... in the order they were scanned, per mixing code.
+    // The order is remembered on this device because two scans in the same minute cannot be told apart by their time.
+    function mixTruckNames(date, group, ids) {
+        const key = 'bm_mix_order_' + date + '_' + group;
+        let order = []; try { order = JSON.parse(localStorage.getItem(key)) || []; } catch (e) { /* storage not available */ }
+        ids.forEach(id => { if (!order.includes(id)) order.push(id); });
+        try { localStorage.setItem(key, JSON.stringify(order)); } catch (e) { /* storage not available */ }
+        const names = {}; order.filter(id => ids.includes(id)).forEach((id, i) => { names[id] = 'Truck-' + (i + 1); });
+        return names;
+    }
+
     async function handleMixScan(code) {
         if (!code) return;
         try {
@@ -1163,30 +1174,32 @@ document.addEventListener('DOMContentLoaded', function() {
                     (res && res.daily_group_code ? `<div>Mixing Code: <span class="scan-group-code-pill">${esc(res.daily_group_code)}</span></div>` : ''));
                 return;
             }
+            const dateEl = document.getElementById('mixscan-date');
+            if (dateEl && res.entry_date) dateEl.value = res.entry_date;     // show the day this container belongs to
+            await renderMixScanSummary();
+            const grp = (((mixScan.last || {}).groups) || []).find(g => g.group_code === res.daily_group_code);
+            const name = (grp && grp.scanned && mixTruckNames(mixScan.last.date, grp.group_code, grp.scanned.map(x => x.id))[res.sample1_barcode_id]) || 'This container';
             const pr = res.progress || {};
             const pill = `<span class="scan-group-code-pill" style="font-size:1.35rem;">${esc(res.daily_group_code)}</span>`;
             const doneNow = pr.accepted_total > 0 && pr.accepted_scanned >= pr.accepted_total && !(pr.pending_total > 0) && !(pr.rejected_total > pr.rejected_scanned);
             const prog = doneNow ? `<div style="margin-top:0.4rem; font-size:0.95rem;"><strong>&#10004; All samples scanned for mixing group ${esc(res.daily_group_code)}</strong></div>` : '';
             if (res.duplicate) {
                 showMixFeedback('dup', `<div style="font-weight:800; font-size:1.1rem;">ALREADY SCANNED at ${fmtMixTime(res.scanned_time)}</div>` +
-                    `<div>${esc(res.sample1_barcode_id)} &rarr; Mixing Code ${pill} &mdash; <strong>${res.include ? 'INCLUDE' : 'EXCLUDE'}</strong>. This scan was not counted again.</div>${prog}`);
-                alert(`This container (${res.sample1_barcode_id}) was already scanned at ${res.scanned_time}.`);
+                    `<div>${name} &rarr; Mixing Code ${pill} &mdash; <strong>${res.include ? 'INCLUDE' : 'EXCLUDE'}</strong>. This scan was not counted again.</div>${prog}`);
+                alert(`${name} was already scanned at ${res.scanned_time}.`);
             } else if (res.cancelled) {
                 showMixFeedback('exclude', `<div style="font-weight:800; font-size:1.25rem;">QR CANCELLED &mdash; set this container aside</div>` +
                     `<div style="margin-top:0.25rem;">Mixing Code: ${pill}</div>` +
-                    `<div style="font-size:0.85rem;">${esc(res.sample1_barcode_id)} &bull; <strong>Do NOT add it to the mixture.</strong> It is not counted and does not hold up the composite.${res.cancel_reason ? '<br>Reason: ' + esc(res.cancel_reason) : ''}</div>${prog}`);
+                    `<div style="font-size:0.85rem;">${name} &bull; <strong>Do NOT add it to the mixture.</strong> It is not counted and does not hold up the composite.${res.cancel_reason ? '<br>Reason: ' + esc(res.cancel_reason) : ''}</div>${prog}`);
             } else if (res.include) {
                 showMixFeedback('include', `<div style="font-weight:800; font-size:1.25rem;">INCLUDE in the mix</div>` +
                     `<div style="margin-top:0.25rem;">Mixing Code: ${pill}</div>` +
-                    `<div style="font-size:0.85rem;">${esc(res.sample1_barcode_id)} &bull; scanned ${fmtMixTime(res.scanned_time)}</div>${prog}`);
+                    `<div style="font-size:0.85rem;">${name} &bull; scanned ${fmtMixTime(res.scanned_time)}</div>${prog}`);
             } else {
                 showMixFeedback('exclude', `<div style="font-weight:800; font-size:1.25rem;">EXCLUDE &mdash; set this container aside</div>` +
                     `<div style="margin-top:0.25rem;">Mixing Code: ${pill}</div>` +
-                    `<div style="font-size:0.85rem;">${esc(res.sample1_barcode_id)} &bull; scanned ${fmtMixTime(res.scanned_time)} &bull; <strong>Do NOT add it to the mixture.</strong></div>`);
+                    `<div style="font-size:0.85rem;">${name} &bull; scanned ${fmtMixTime(res.scanned_time)} &bull; <strong>Do NOT add it to the mixture.</strong></div>`);
             }
-            const dateEl = document.getElementById('mixscan-date');
-            if (dateEl && res.entry_date) dateEl.value = res.entry_date;     // show the day this container belongs to
-            await renderMixScanSummary();
         } catch (err) {
             showMixFeedback('error', `<div style="font-weight:800;">${esc(err.message || err)}</div>`);
         }
@@ -1207,7 +1220,8 @@ document.addEventListener('DOMContentLoaded', function() {
             if (!seen.length) { box.innerHTML = `<div style="color:#94a3b8; font-style:italic; padding:0.5rem;">Nothing scanned yet for ${esc(date)}.</div>`; return; }
             box.innerHTML = seen.map(g => {
                 const done = mixGroupDone(g);
-                const rows = g.scanned.map(x => `<tr><td>${esc(x.id)}</td><td style="font-weight:700; color:${x.include ? '#10b981' : '#ef4444'};">${x.include ? 'INCLUDE' : 'EXCLUDE'}</td><td>${esc(x.time)}</td></tr>`).join('');
+                const names = mixTruckNames(res.date, g.group_code, g.scanned.map(x => x.id));
+                const rows = Object.keys(names).map(id => g.scanned.find(x => x.id === id)).map(x => `<tr><td>${names[x.id]}</td><td style="font-weight:700; color:${x.include ? '#10b981' : '#ef4444'};">${x.include ? 'INCLUDE' : 'EXCLUDE'}</td><td>${esc(x.time)}</td></tr>`).join('');
                 const nInc = g.scanned.filter(x => x.include).length, nExc = g.scanned.length - nInc;
                 return `<div style="border:1px solid ${done ? '#10b981' : 'var(--border-color)'}; border-radius:8px; padding:0.6rem 0.75rem; margin-bottom:0.6rem; background:rgba(15,23,42,0.6);">
                     <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap;">
@@ -1227,12 +1241,12 @@ document.addEventListener('DOMContentLoaded', function() {
         const res = mixScan.last;
         if (!res || !res.groups || !res.groups.some(g => g.scanned && g.scanned.length)) { alert('There is nothing to print yet.'); return; }
         const body = `<h2 style="margin:0 0 4px 0;">Mixing scan summary</h2><div style="margin-bottom:10px;">Date: <b>${esc(dmy(res.date))}</b> &nbsp; Printed: ${esc(nowDMY())}</div>` +
-            res.groups.filter(g => g.scanned && g.scanned.length).map(g => `
+            res.groups.filter(g => g.scanned && g.scanned.length).map(g => { const names = mixTruckNames(res.date, g.group_code, g.scanned.map(x => x.id)); return `
                 <h3 style="margin:14px 0 4px 0;">Mixing Code ${esc(g.group_code)} &nbsp; <span style="font-weight:400; font-size:10pt;">Included ${esc(g.scanned.filter(x => x.include).length)} &bull; Excluded ${esc(g.scanned.filter(x => !x.include).length)}</span></h3>
                 <table border="1" cellpadding="4" style="font-size:10pt;"><thead><tr><th align="left">Container</th><th align="left">Action</th><th align="left">Scanned at</th></tr></thead><tbody>
-                ${g.scanned.map(x => `<tr><td>${esc(x.id)}</td><td><b>${x.include ? 'INCLUDE' : 'EXCLUDE'}</b></td><td>${esc(x.time)}</td></tr>`).join('') || '<tr><td colspan="3">Nothing scanned</td></tr>'}
+                ${Object.keys(names).map(id => g.scanned.find(x => x.id === id)).map(x => `<tr><td>${names[x.id]}</td><td><b>${x.include ? 'INCLUDE' : 'EXCLUDE'}</b></td><td>${esc(x.time)}</td></tr>`).join('') || '<tr><td colspan="3">Nothing scanned</td></tr>'}
                 </tbody></table>
-                ${mixGroupDone(g) ? `<div style="margin-top:4px;"><b>All samples scanned for mixing group ${esc(g.group_code)}</b></div>` : ''}`).join('');
+                ${mixGroupDone(g) ? `<div style="margin-top:4px;"><b>All samples scanned for mixing group ${esc(g.group_code)}</b></div>` : ''}`; }).join('');
         printDocumentInFrame({ title: `Mixing_scan_summary_${compactDate(res.date)}`, bodyHtml: body });
     }
 
@@ -3162,6 +3176,14 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // Read-back dialog shown before a truck is saved; resolves true only when the operator presses the confirm button
     // Entry desk: the truck number and supplier are typed a second time (first entry hidden); any difference clears both fields
+    // the truck number of the second entry has to be TYPED: paste, drag-and-drop and long-press paste are refused
+    document.addEventListener('beforeinput', (e) => {
+        if (e.target && e.target.id === 'regretype-truck' && /^insert(FromPaste|FromDrop|FromYank|ReplacementText|FromPasteAsQuotation)/.test(e.inputType || '')) e.preventDefault();
+    }, true);
+    ['paste', 'drop', 'contextmenu'].forEach(ev => document.addEventListener(ev, (e) => {
+        if (e.target && e.target.id === 'regretype-truck') e.preventDefault();
+    }, true));
+
     function retypeVerify(truck, company, po, lot) {
         return new Promise((resolve) => {
             const modal = document.getElementById('regretype-modal'), t = document.getElementById('regretype-truck'), c = document.getElementById('regretype-company');
@@ -7923,7 +7945,6 @@ document.addEventListener('DOMContentLoaded', function() {
         })();
     }
     const SUG_REG = {
-        'regretype-truck': { minLen: 1, get: async (t) => sugFromRows(t, await sugTrucks(), [SUG_S.vehicle()]) },
         'regretype-company': { minLen: 1, get: async (t) => sugFromRows(t, await sugCompanies().catch(() => []), sugVendorSpecs(), 10) },
         'seal-link-truck-q': { minLen: 1, get: async (t) => sugFromRows(t, await sugTrucks(), [SUG_S.vehicle({ company: true }), SUG_S.truckid, { key: 'company_name', kind: 'vendor' }]) },
         'super-q': { minLen: 2, delay: 220, get: (t, paint) => superSuggestFind(t, paint), afterPick: () => superSearch() },
@@ -8626,9 +8647,9 @@ document.addEventListener('DOMContentLoaded', function() {
           use: 'The same vendor, day, lot and PO ended up with two mixing codes (for example a Lot-3 code and a Lot-4 code), and no composite has been made yet. They must be ONE mixing code.',
           how: ['Type the date, the code that goes away (FROM) and the code that stays (TO).', 'Press <b>Preview…</b>: you see how many trucks move and how many accepted / scanned samples the code will have afterwards.', 'Confirm with a reason: the trucks take the Lot and PO of the TO code and <b>keep their Fineness scans</b>. In Lab 2 you then see one code with all samples scanned.', 'To move just ONE truck, use Inspector &rarr; Open truck &rarr; Edit registration &rarr; Mixing code.'],
           note: 'Refused when a composite exists for either code (void it first, tool 5) or when the codes belong to different vendors.', kind: 'merge' },
-        { n: 11, icon: '', title: 'Convert a vendor\'s existing samples to Lot 4 / Lot 4A (in place)',
+        { n: 11, icon: '', title: 'Convert a vendor\'s existing samples to a Lot 4 type lot (in place)',
           use: 'A vendor already has samples, mixing codes and composites under Lot 2/3 but is to be treated as Lot 4 (it finished its Lot-3 quantity) - or under Lot 4 but belongs to Lot 4A. Re-booking everything would create havoc; this changes only the lot.',
-          how: ['Choose the target lot (Lot 4 takes over from Lot 2/3, Lot 4A takes over from Lot 4), type the vendor (it needs an active entry under the target lot in Admin > Vendors) and optionally limit it to a date range.', 'Press <b>Preview…</b>: you see how many trucks, mixing codes and composites are affected - nothing is changed yet.', 'Confirm with a reason: trucks, mixing codes, scans, composites and labels stay exactly as they are; only the lot changes.', 'Lot 2/3 &rarr; Lot 4 only - composites <b>not yet tested</b>: Lab 2 now also asks for sulphur and VM. Composites <b>already tested</b>: Inspector &rarr; Edit AD values (the old values are pre-filled) &rarr; add AD sulphur and VM; GCV / ash stay the same. Lot 4 &rarr; Lot 4A changes nothing in the results: Lot 4 and Lot 4A follow the same rules.'],
+          how: ['Choose the lot the samples are in now and the target lot (Lot 4, 4A, 4B, 4C or any later lot that works like Lot 4), type the vendor (it needs an active entry under the target lot in Admin > Vendors) and optionally limit it to a date range.', 'Press <b>Preview…</b>: you see how many trucks, mixing codes and composites are affected - nothing is changed yet.', 'Confirm with a reason: trucks, mixing codes, scans, composites and labels stay exactly as they are; only the lot changes.', 'Lot 2/3 &rarr; Lot 4 only - composites <b>not yet tested</b>: Lab 2 now also asks for sulphur and VM. Composites <b>already tested</b>: Inspector &rarr; Edit AD values (the old values are pre-filled) &rarr; add AD sulphur and VM; GCV / ash stay the same. Lot 4 &rarr; Lot 4A changes nothing in the results: Lot 4 and Lot 4A follow the same rules.'],
           note: 'A truck that was rejected under the Lot-3 rule stays rejected. The PO of the trucks is kept unless you choose to switch it. Refused when the vendor has both a Lot-3 and a LOT4 mixing code on the same day (or both a Lot-4 and a Lot-4A code when converting to Lot 4A).', kind: 'convert' },
         { n: 10, icon: '', title: 'Protection of this console',
           use: 'The Super Admin can change almost anything, so the console protects itself.',
@@ -8646,7 +8667,7 @@ document.addEventListener('DOMContentLoaded', function() {
             else if (t.kind === 'find') act = `<input id="sxt-find-${t.n}" placeholder="Vehicle no., QR or mixing code"><button class="btn btn-primary btn-sm" data-tool="find" data-n="${t.n}">Find the truck</button>`;
             else if (t.kind === 'void-comp') act = `<input id="sxt-void-code" placeholder="Composite code, e.g. CMP-20261021-001"><button class="btn btn-primary btn-sm" data-tool="void-comp">Void…</button>`;
             else if (t.kind === 'merge') act = `<input type="date" id="sxt-mg-date" value="${today}" style="max-width:150px; flex:0 0 auto;"><input id="sxt-mg-from" placeholder="FROM code, e.g. MRQ" maxlength="12" style="text-transform:uppercase; max-width:150px;"><input id="sxt-mg-to" placeholder="TO code, e.g. NRB" maxlength="12" style="text-transform:uppercase; max-width:150px;"><button class="btn btn-primary btn-sm" data-tool="merge">Preview…</button>`;
-            else if (t.kind === 'convert') act = `<select id="sxt-conv-target" title="Convert to" style="max-width:140px; flex:0 0 auto;"><option value="LOT4">&rarr; Lot 4</option><option value="LOT4A">&rarr; Lot 4A</option></select><input id="sxt-conv-name" list="sxt-conv-list" placeholder="Vendor, e.g. KARNI TRADING COMPANY"><datalist id="sxt-conv-list"></datalist><input type="date" id="sxt-conv-from" title="From (optional)" style="max-width:150px; flex:0 0 auto;"><input type="date" id="sxt-conv-to" title="To (optional)" style="max-width:150px; flex:0 0 auto;"><label style="font-size:0.78rem; color:#cbd5e1; display:flex; gap:0.35rem; align-items:center; flex-basis:100%;"><input type="checkbox" id="sxt-conv-both" style="flex:0 0 auto; min-width:0;"> If the vendor already has a LOT4 mixing code that day, keep BOTH codes (the old code stays as it is)</label><button class="btn btn-primary btn-sm" data-tool="convert">Preview…</button>`;
+            else if (t.kind === 'convert') act = `<select id="sxt-conv-source" title="From lot" style="max-width:170px; flex:0 0 auto;"></select><select id="sxt-conv-target" title="Convert to" style="max-width:170px; flex:0 0 auto;"></select><input id="sxt-conv-name" list="sxt-conv-list" placeholder="Vendor, e.g. KARNI TRADING COMPANY"><datalist id="sxt-conv-list"></datalist><input type="date" id="sxt-conv-from" title="From (optional)" style="max-width:150px; flex:0 0 auto;"><input type="date" id="sxt-conv-to" title="To (optional)" style="max-width:150px; flex:0 0 auto;"><label style="font-size:0.78rem; color:#cbd5e1; display:flex; gap:0.35rem; align-items:center; flex-basis:100%;"><input type="checkbox" id="sxt-conv-both" style="flex:0 0 auto; min-width:0;"> If the vendor already has a LOT4 mixing code that day, keep BOTH codes (the old code stays as it is)</label><button class="btn btn-primary btn-sm" data-tool="convert">Preview…</button>`;
             else if (t.kind === 'logins') act = `<button class="btn btn-primary btn-sm" data-tool="goto" data-tab="super-logins">Open Logins</button>`;
             else if (t.kind === 'health') act = `<button class="btn btn-primary btn-sm" data-tool="goto" data-tab="super-health">Open Data health</button>`;
             else act = `<button class="btn btn-secondary btn-sm" data-tool="goto" data-tab="admin-activity">Open the Audit log</button><button class="btn btn-secondary btn-sm" data-tool="export">Export audit log (Excel)</button>`;
@@ -8659,7 +8680,17 @@ document.addEventListener('DOMContentLoaded', function() {
         // the vertical menu: one tool at a time (typed values are kept while you switch)
         const groups = [['Fix a truck', [2, 3, 4, 6, 7]], ['Mixing & composites', [1, 5, 12, 11]], ['The console itself', [8, 9, 10]]];
         const nav = sx$('sx-tools-nav'), cards = [...box.querySelectorAll('.sx-tool')];
+        const fillLots = async () => {
+            try { await window.BMLots.load(); } catch (e) { /* keep the lots already known */ }
+            const from = sx$('sxt-conv-source'), to = sx$('sxt-conv-target'); if (!from || !to) return;
+            const keepF = from.value, keepT = to.value, four = window.BMLots.choices(false).filter(l => isLot4(l.code));
+            const opt = (l) => `<option value="${esc(l.code)}">${esc(lotLabel(l.code))}</option>`;
+            from.innerHTML = '<option value="LOT23">From Lot 2 / 3</option>' + four.map(l => `<option value="${esc(l.code)}">From ${esc(lotLabel(l.code))}</option>`).join('');
+            to.innerHTML = four.map(l => `<option value="${esc(l.code)}">&rarr; ${esc(lotLabel(l.code))}</option>`).join('');
+            if (keepF) from.value = keepF; if (keepT) to.value = keepT;
+        };
         const showTool = (n) => {
+            if (String(n) === '11') fillLots();
             cards.forEach(c => c.classList.toggle('active', c.dataset.n === String(n)));
             nav.querySelectorAll('button[data-tool-n]').forEach(b => b.classList.toggle('active', b.dataset.toolN === String(n)));
         };
@@ -8681,14 +8712,15 @@ document.addEventListener('DOMContentLoaded', function() {
                 const name = sx$('sxt-conv-name').value.trim(), from = sx$('sxt-conv-from').value, to = sx$('sxt-conv-to').value;
                 if (!name) { alert('Type the vendor first.'); return; }
                 try {
-                    const tl = sx$('sxt-conv-target').value === 'LOT4A' ? 'LOT4A' : 'LOT4', tlName = lotLabel(tl);
-                    const base = { company_name: name, from: from || null, to: to || null, keep_both: sx$('sxt-conv-both').checked ? 'true' : 'false', target_lot: tl };
+                    const tl = sx$('sxt-conv-target').value, sl = sx$('sxt-conv-source').value, tlName = lotLabel(tl);
+                    if (!tl || sl === tl) { alert('Choose two different lots.'); return; }
+                    const base = { company_name: name, from: from || null, to: to || null, keep_both: sx$('sxt-conv-both').checked ? 'true' : 'false', target_lot: tl, source_lot: sl };
                     const pv = await window.BiomassAPI.superConvertLot(Object.assign({ dry_run: 'true' }, base));
                     openSuperEdit('Convert to ' + tlName + ': ' + pv.company_name,
                         `<b>${esc(pv.trucks)}</b> truck(s) (+ ${esc(pv.bottom_samples)} bottom sample(s)) in <b>${esc(pv.groups)}</b> mixing code(s) and <b>${esc(pv.composites_to_test + pv.composites_tested)}</b> composite(s) ` +
                         `(${esc(pv.composites_to_test)} still to be tested, ${esc(pv.composites_tested)} already tested) will become <b>${esc(tl)}</b> - ${from || to ? 'in the chosen period' : 'all dates'}.<br>` +
                         `Mixing codes, scans, composites and labels stay exactly the same. ${pv.kept_rejected ? `<b>${esc(pv.kept_rejected)}</b> truck(s) rejected under the Lot-3 rule stay rejected. ` : ''}` +
-                        `${(pv.both_codes_days || []).length ? `<b>On ${esc(pv.both_codes_days.map(d => dmy(d)).join(', '))} the vendor already has a ${esc(tlName)} mixing code: both codes stay (the old code keeps its number, both are ${esc(tlName)}).</b> ` : ''}${tl === 'LOT4' && pv.composites_tested ? 'For the already tested composite(s) add sulphur and VM afterwards in the Inspector (Edit AD values). ' : ''}${tl === 'LOT4' && pv.composites_to_test ? 'Lab 2 will ask for sulphur and VM on the untested composite(s).' : ''}`,
+                        `${(pv.both_codes_days || []).length ? `<b>On ${esc(pv.both_codes_days.map(d => dmy(d)).join(', '))} the vendor already has a ${esc(tlName)} mixing code: both codes stay (the old code keeps its number, both are ${esc(tlName)}).</b> ` : ''}${pv.from_lot23 && pv.composites_tested ? 'For the already tested composite(s) add sulphur and VM afterwards in the Inspector (Edit AD values). ' : ''}${pv.from_lot23 && pv.composites_to_test ? 'Lab 2 will ask for sulphur and VM on the untested composite(s).' : ''}`,
                         [{ id: 'switch_po', label: 'PO number of these trucks', type: 'select', value: 'keep', options: [{ v: 'keep', l: 'Keep the PO each truck already has' }, { v: 'switch', l: 'Switch to the ' + tlName + ' PO (' + (pv.lot4_po || 'none') + ')' }] }],
                         async (v, why) => {
                             const r = await window.BiomassAPI.superConvertLot(Object.assign({ switch_po: v.switch_po === 'switch' ? 'true' : 'false', reason: why }, base));
@@ -8837,6 +8869,109 @@ document.addEventListener('DOMContentLoaded', function() {
             box.dataset.mode = r.mode;
         } catch (e) { st.textContent = 'Not installed yet (run db/migrations/2026-11-09_seals.sql and 2026-11-16_seals_v3.sql).'; box.querySelectorAll('button[data-m]').forEach(b => { b.disabled = true; }); }
     }
+    // Super Admin > Logins > Barcoded seals: rescue tools (waive one truck, release a stuck seal)
+    function initSealRescue() {
+        if (!sx$('sr-find') || sx$('sr-find').dataset.wired) return;
+        sx$('sr-find').dataset.wired = '1';
+        const api = () => window.BiomassAPI, msg = sx$('sr-msg'), out = sx$('sr-seal');
+        const check = (r) => { if (!r || !r.success) throw new Error((r && r.message) || 'Could not do that.'); return r; };
+        let pending = [];
+        const find = async () => {
+            msg.textContent = 'Please wait...';
+            try {
+                const rows = check(await api().superSealTrucks({ q: '' })).rows;
+                pending = rows.filter(r => !r.waived);
+                const waived = rows.filter(r => r.waived);
+                msg.textContent = '';
+                sx$('sr-pick').innerHTML = '<option value="">' + (pending.length ? 'Choose a truck (' + pending.length + ')' : 'No truck is waiting for a seal') + '</option>' +
+                    pending.map(r => {
+                        const need = [!r.lab && !r.bottom ? 'test' : '', !r.comp ? 'mixing' : ''].filter(Boolean).join(' + ');
+                        return `<option value="${esc(r.truck_id)}">${esc(dmy(r.date))} \u00b7 ${esc(r.reg)} \u00b7 ${esc(r.mixing_code)} \u00b7 ${esc(r.vendor)} (${need} seal pending)</option>`;
+                    }).join('');
+                sx$('sr-rows').innerHTML = waived.map(r => `<tr><td>${esc(dmy(r.date))}</td><td><b>${esc(r.reg)}</b><br><small>${esc(r.mixing_code)}</small></td><td>${esc(r.vendor)}</td>
+                    <td><button type="button" class="btn btn-secondary btn-sm" data-id="${esc(r.truck_id)}" data-reg="${esc(r.reg)}">Require again</button></td></tr>`).join('');
+            } catch (e) { msg.textContent = e.message || 'Failed (run the 2026-12-10 and 2026-12-11 SQL files).'; }
+        };
+        const ask = (id, reg, undo) => openSuperEdit((undo ? 'Require the seal again: ' : 'Waive the seal: ') + reg,
+            undo ? 'The labs will ask for the seal of this truck again.' : 'The labs can test and mix this truck without any seal.', [],
+            async (v, why) => { check(await api().superSealWaive({ truck_id: id, undo: undo, reason: why })); }, { saveLabel: 'Confirm', after: find });
+        sx$('sr-find').onclick = find;
+        sx$('sr-waive').onclick = () => { const r = pending.find(x => x.truck_id === sx$('sr-pick').value); if (r) ask(r.truck_id, r.reg, false); else msg.textContent = 'Choose a truck first.'; };
+        sx$('sr-rows').onclick = (e) => { const b = e.target.closest('button[data-id]'); if (b) ask(b.dataset.id, b.dataset.reg, true); };
+        find();
+        const seals = sx$('sx-lg-nav') && sx$('sx-lg-nav').querySelector('[data-lg="seals"]');
+        if (seals) seals.addEventListener('click', find);
+        initSealMatch();
+        const look = async (serial, token) => {
+            out.textContent = 'Please wait...';
+            try {
+                const f = check(await api().adminSealFind(token ? { token } : { serial }));
+                if (!f.found) { out.textContent = 'This code is not in any lot made by the app.'; return; }
+                const ST = { GENERATED: 'unused', SCANNED: 'scanned, waiting for the sample QR', USED: 'used', VOIDED: 'discarded' };
+                const stuck = f.status === 'SCANNED' || f.status === 'USED';
+                out.innerHTML = 'Serial <b>' + esc(f.serial) + '</b>: ' + esc(ST[f.status] || f.status) + (f.truck ? ' &bull; truck ' + esc(f.truck.truck_reg_number) + ' (' + esc(f.kind === 'COMP' ? 'mixing' : 'test') + ')' : '') +
+                    (stuck ? ' <button type="button" class="btn btn-secondary btn-sm" id="sr-release">Release this seal</button>' : '');
+                if (stuck) sx$('sr-release').onclick = () => openSuperEdit('Release seal ' + f.serial, 'It becomes unused and can be scanned again. Any link to a sample is removed.', [],
+                    async (v, why) => { check(await api().superSealRelease({ serial: f.serial, reason: why })); }, { saveLabel: 'Release', after: () => look(f.serial) });
+            } catch (e) { out.textContent = e.message || 'Failed.'; }
+        };
+        sx$('sr-look').onclick = () => { const n = parseInt(sx$('sr-serial').value, 10); if (n > 0) look(n); else out.textContent = 'Type the serial or choose a photo of the tag.'; };
+        sx$('sr-photo').onchange = async () => {
+            const f = sx$('sr-photo').files[0]; sx$('sr-photo').value = ''; if (!f) return;
+            out.textContent = 'Reading the photo...';
+            const tok = await window.SealCode.decodeFile(f).catch(() => null);
+            if (tok) look(null, tok); else out.textContent = 'No seal could be read in that photo.';
+        };
+    }
+    // damaged / misprinted tag: find the seal of ours that the photo resembles most
+    function initSealMatch() {
+        const inp = sx$('sm-photo'), cv = sx$('sm-canvas'), out = sx$('sm-out'), mark = sx$('sm-corners');
+        if (!inp) return;
+        let file = null, bm = null, pts = [], marking = false;
+        const paint = () => {
+            const g = cv.getContext('2d'); g.drawImage(bm, 0, 0, cv.width, cv.height);
+            g.fillStyle = '#ef4444'; pts.forEach(p => { g.beginPath(); g.arc(p[0] * cv.width, p[1] * cv.height, Math.max(4, cv.width / 160), 0, 7); g.fill(); });
+        };
+        const run = async (quad) => {
+            out.textContent = 'Comparing with all seals...';
+            try {
+                const exact = quad ? null : await window.SealCode.decodeFile(file).catch(() => null);
+                const r = await window.BiomassAPI.superSealTokens();
+                if (!r || !r.success) throw new Error((r && r.message) || 'Could not get the seals.');
+                if (!r.rows.length) { out.textContent = 'There are no seals yet.'; return; }
+                let found;
+                const hit = exact ? r.rows.findIndex(x => x[1] === exact) : -1;
+                if (hit >= 0) found = [{ index: hit, match: 100 }];
+                else found = await window.SealCode.matchFile(file, r.rows.map(x => x[1]), quad);
+                if (!found.length) { out.textContent = 'The tag could not be located. Press "Mark the 4 corners" and tap the corners of its black frame.'; return; }
+                const sure = hit >= 0 || (found[0].match >= 72 && found[0].match - ((found[1] || {}).match || 0) >= 8);
+                const ST = { GENERATED: 'unused', SCANNED: 'scanned', USED: 'used', VOIDED: 'discarded' };
+                out.innerHTML = '<div style="margin-bottom:.4rem;"><b style="color:' + (sure ? '#10b981' : '#f59e0b') + '">' +
+                    (hit >= 0 ? 'Read exactly.' : sure ? 'Clear closest seal.' : 'Not certain - do not rely on this. Mark the 4 corners or take a sharper photo.') + '</b></div>' +
+                    found.map(f => { const x = r.rows[f.index]; return `<div style="margin:.3rem 0;">Serial <b>${esc(x[0])}</b> &bull; ${esc(f.match)} % alike &bull; ${esc(ST[x[2]] || x[2])} <button type="button" class="btn btn-secondary btn-sm" data-print="${esc(x[0])}">Reprint this seal</button></div>`; }).join('');
+            } catch (e) { out.textContent = e.message || 'Failed (run db/migrations/2026-12-11_rescue_and_lot_convert.sql).'; }
+        };
+        inp.onchange = async () => {
+            file = inp.files[0]; inp.value = ''; if (!file) return;
+            try { bm = await createImageBitmap(file); } catch (e) { out.textContent = 'This file is not a picture.'; return; }
+            cv.width = Math.min(900, bm.width); cv.height = Math.round(bm.height * cv.width / bm.width); cv.style.display = 'block';
+            pts = []; marking = false; mark.disabled = false; paint(); run();
+        };
+        mark.onclick = () => { pts = []; marking = true; paint(); out.textContent = 'Tap the 4 corners of the black frame on the picture.'; };
+        cv.onclick = (e) => {
+            if (!marking) return;
+            const b = cv.getBoundingClientRect(); pts.push([(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height]); paint();
+            if (pts.length === 4) { marking = false; run(pts.slice()); }
+        };
+        out.onclick = async (e) => {
+            const b = e.target.closest('button[data-print]'); if (!b) return;
+            try {
+                const r = await window.BiomassAPI.superSealDownload({ from: b.dataset.print, to: b.dataset.print });
+                if (!r || !r.success) throw new Error((r && r.message) || 'Could not get the seal.');
+                await window.sealImages.print(r, Number(r.tag_w) || 30, Number(r.tag_h) || 10);
+            } catch (err) { alert(err.message); }
+        };
+    }
     function initSealCard() {
         const box = sx$('seal-modes'); if (!box) return;
         const pv = sx$('seal-preview'); if (pv) pv.onclick = () => window.SealGate && window.SealGate.preview();
@@ -8859,6 +8994,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (act === 'png') await window.sealImages.png(r, Number(r.tag_w) || 30, Number(r.tag_h) || 10, msg); else { await window.sealImages.print(r, Number(r.tag_w) || 30, Number(r.tag_h) || 10); msg.textContent = 'Opened the print sheet.'; }
             } catch (e) { msg.textContent = e.message || 'Failed.'; }
         };
+        initSealRescue();
         if (sx$('seal-sdl-png')) { sx$('seal-sdl-png').onclick = () => sdl('png'); sx$('seal-sdl-pdf').onclick = () => sdl('pdf'); }
         paintSealCard();
     }
@@ -11113,20 +11249,22 @@ window.skelRows = function (cols, rows) {
             box = document.createElement('div'); box.id = 'lab1-sealscan-box'; box.style.marginBottom = '.9rem';
             box.innerHTML = '<div class="sg-pvbadge" id="lab1-sealscan-badge" style="display:none">PREVIEW: not active yet. After the Super Admin switches the seal system on, the seal is scanned here first.</div>' +
                 '<div class="scan-trigger-section" id="lab1-sealscan-trigger"><div class="scan-icon">&#127991;</div><div><h4 style="margin-bottom:.25rem;">Step 1: Snap Photo of the Seal</h4></div></div>' +
-                '<div id="lab1-sealscan-state" style="font-size:.9rem;margin:.4rem 0;"></div>' +
-                '<button type="button" class="btn btn-secondary btn-sm" id="lab1-sealscan-skip">Earlier sample (no seal)</button>';
+                '<div id="lab1-sealscan-state" style="font-size:.9rem;margin:.4rem 0;"></div>';
+            box.insertAdjacentHTML('afterbegin', '<div class="rc-seg sg-agetoggle" id="lab1-sealscan-age"><button type="button" data-old="0">New sample (with seal)</button><button type="button" data-old="1">Old sample (no seal)</button></div>');
             trig.parentNode.insertBefore(box, trig);
             document.getElementById('lab1-sealscan-trigger').onclick = async () => {
                 if (SG.mode !== 'on' || labSeal.pending) return;
                 const r = await SG.askSeal({ title: 'Scan the seal', hint: 'Take a photo of the seal tag. After it is accepted, scan the sample QR.', check: (code) => api().sealClear({ code, kind: 'LAB' }) });
                 if (r && r.ok) { labSeal.pending = r.code; labSeal.bypass = false; applyLabSealUi(); }
             };
-            document.getElementById('lab1-sealscan-skip').onclick = () => { if (SG.mode !== 'on') return; labSeal.bypass = true; applyLabSealUi(); };
+            document.getElementById('lab1-sealscan-age').onclick = (e) => { const b = e.target.closest('button'); if (!b || SG.mode !== 'on') return; labSeal.bypass = b.dataset.old === '1'; labSeal.pending = null; applyLabSealUi(); };
         }
-        const st = document.getElementById('lab1-sealscan-state'), sealTrig = document.getElementById('lab1-sealscan-trigger'), skip = document.getElementById('lab1-sealscan-skip');
+        const st = document.getElementById('lab1-sealscan-state'), sealTrig = document.getElementById('lab1-sealscan-trigger'), age = document.getElementById('lab1-sealscan-age');
         document.getElementById('lab1-sealscan-badge').style.display = prev ? '' : 'none';
-        if (prev) { box.classList.add('sg-greyed'); st.textContent = ''; trig.classList.remove('sg-locked'); skip.style.display = 'none'; return; }
-        box.classList.remove('sg-greyed'); skip.style.display = '';
+        if (prev) { box.classList.add('sg-greyed'); st.textContent = ''; trig.classList.remove('sg-locked'); age.style.display = 'none'; return; }
+        box.classList.remove('sg-greyed'); age.style.display = '';
+        [...age.children].forEach(b => b.classList.toggle('active', (b.dataset.old === '1') === labSeal.bypass));
+        sealTrig.style.display = labSeal.bypass ? 'none' : '';
         const lock = !labSeal.pending && !labSeal.bypass;
         trig.classList.toggle('sg-locked', lock); sealTrig.classList.toggle('sg-locked', !!labSeal.pending || labSeal.bypass);
         st.innerHTML = labSeal.pending ? '<b style="color:#34d399">Seal accepted.</b> Now scan the sample QR (Step 2).' : labSeal.bypass ? 'Scan the sample QR of an earlier sample.' : 'The sample QR scanner is locked until the seal is scanned.';
@@ -11140,10 +11278,9 @@ window.skelRows = function (cols, rows) {
                 if (!r || !r.ok) { const t = SG.verdictText(r && r.verdict, r && r.message); await SG.showVerdict(false, t[0], t[1]); return false; }
                 return true;
             }
-            labSeal.bypass = false; applyLabSealUi();
             let g; try { g = await api().sealGate({ qr: plainId }); } catch (e) { await SG.showVerdict(false, 'NOT ALLOWED', e.message || 'Could not check the seal.'); return false; }
             if (!g || !g.required || g.ok) return true;
-            await SG.showVerdict(false, canScan() ? 'SEALED SAMPLE' : 'SEAL NOT OPENED', canScan() ? 'This sample is sealed. Scan its seal first (Step 1).' : 'The seal of this sample has not been scanned yet. The Fineness login must scan the seal first.');
+            await SG.showVerdict(false, canScan() ? 'SEALED SAMPLE' : 'SEAL NOT OPENED', canScan() ? 'This sample is sealed. Choose "New sample (with seal)" and scan its seal first (Step 1). Seal lost or unreadable? Ask the Super Admin.' : 'The seal of this sample has not been scanned yet. The Fineness login must scan the seal first.');
             return false;
         }
     };
@@ -11162,20 +11299,22 @@ window.skelRows = function (cols, rows) {
             box = document.createElement('div'); box.id = 'mixscan-sealbox'; box.style.marginBottom = '.9rem';
             box.innerHTML = '<div class="sg-pvbadge" id="mixscan-seal-badge" style="display:none">PREVIEW: not active yet. After the Super Admin switches the seal system on, the seal of each container is scanned here first.</div>' +
                 '<div class="scan-trigger-section" id="mixscan-seal-trigger"><div class="scan-icon">&#127991;</div><div><h4 style="margin-bottom:.25rem;">Step 1: Snap Photo of the Seal</h4></div></div>' +
-                '<div id="mixscan-seal-state" style="font-size:.9rem;margin:.4rem 0;"></div>' +
-                '<button type="button" class="btn btn-secondary btn-sm" id="mixscan-seal-skip">Earlier sample (no seal)</button>';
+                '<div id="mixscan-seal-state" style="font-size:.9rem;margin:.4rem 0;"></div>';
+            box.insertAdjacentHTML('afterbegin', '<div class="rc-seg sg-agetoggle" id="mixscan-seal-age"><button type="button" data-old="0">New sample (with seal)</button><button type="button" data-old="1">Old sample (no seal)</button></div>');
             trig.parentNode.insertBefore(box, trig);
             document.getElementById('mixscan-seal-trigger').onclick = async () => {
                 if (SG.mode !== 'on' || mixSeal.pending) return;
                 const r = await SG.askSeal({ title: 'Scan the seal of the container', hint: 'Take a photo of the seal tag. After it is accepted, scan the container QR.', check: (code) => api().sealClear({ code, kind: 'COMP' }) });
                 if (r && r.ok) { mixSeal.pending = r.code; mixSeal.bypass = false; applyMixLock(); }
             };
-            document.getElementById('mixscan-seal-skip').onclick = () => { if (SG.mode !== 'on') return; mixSeal.bypass = true; applyMixLock(); };
+            document.getElementById('mixscan-seal-age').onclick = (e) => { const b = e.target.closest('button'); if (!b || SG.mode !== 'on') return; mixSeal.bypass = b.dataset.old === '1'; mixSeal.pending = null; applyMixLock(); };
         }
-        const st = document.getElementById('mixscan-seal-state'), sealTrig = document.getElementById('mixscan-seal-trigger'), skip = document.getElementById('mixscan-seal-skip');
+        const st = document.getElementById('mixscan-seal-state'), sealTrig = document.getElementById('mixscan-seal-trigger'), age = document.getElementById('mixscan-seal-age');
         document.getElementById('mixscan-seal-badge').style.display = prev ? '' : 'none';
-        if (prev) { box.classList.add('sg-greyed'); st.textContent = ''; unlockAll(); skip.style.display = 'none'; return; }
-        box.classList.remove('sg-greyed'); skip.style.display = '';
+        if (prev) { box.classList.add('sg-greyed'); st.textContent = ''; unlockAll(); age.style.display = 'none'; return; }
+        box.classList.remove('sg-greyed'); age.style.display = '';
+        [...age.children].forEach(b => b.classList.toggle('active', (b.dataset.old === '1') === mixSeal.bypass));
+        sealTrig.style.display = mixSeal.bypass ? 'none' : '';
         const lock = !mixSeal.pending && !mixSeal.bypass;
         trig.classList.toggle('sg-locked', lock); if (inp) inp.disabled = lock; if (chk) chk.disabled = lock;
         sealTrig.classList.toggle('sg-locked', !!mixSeal.pending || mixSeal.bypass);
@@ -11186,9 +11325,8 @@ window.skelRows = function (cols, rows) {
         before: async (plainId) => {
             if (SG.mode !== 'on' || role0() !== 'lab1f') return true;
             let g; try { g = await api().sealGate({ qr: plainId, kind: 'COMP' }); } catch (e) { await SG.showVerdict(false, 'NOT ALLOWED', e.message || 'Could not check the seal.'); return false; }
-            mixSeal.bypass = false;
             if (!g || !g.required || g.ok) { applyMixLock(); return true; }          // earlier sample, cancelled QR, or its seal is already linked
-            if (!mixSeal.pending) { applyMixLock(); await SG.showVerdict(false, 'SEALED CONTAINER', 'This container is sealed. Scan its seal first (Step 1), then the container QR.'); return false; }
+            if (!mixSeal.pending) { applyMixLock(); await SG.showVerdict(false, 'SEALED CONTAINER', 'This container is sealed. Choose "New sample (with seal)", scan its seal (Step 1), then the container QR.'); return false; }
             const r = await api().sealClear({ code: mixSeal.pending, kind: 'COMP', qr: plainId });
             if (r && r.ok) { mixSeal.pending = null; applyMixLock(); return true; }
             applyMixLock();

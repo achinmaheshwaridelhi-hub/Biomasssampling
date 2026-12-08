@@ -8471,10 +8471,28 @@ document.addEventListener('DOMContentLoaded', function() {
                     ${!isCancelled ? btn('cancel', 'Cancel the QR', 'btn-secondary sx-danger') + btn('void', 'Void this registration', 'btn-secondary sx-danger') : btn('restore', `Restore (${esc(t.cancel_status)})`, 'btn-primary')}
                 </div>${locked ? '<div class="sx-meta">This truck\'s mixing group already has a composite - void that composite first for these actions.</div>' : ''}</div>
 
+            <div class="sxd-sec"><h5>Seals of this truck</h5><div id="sxd-seals" class="sx-meta">Loading...</div></div>
+
             <div class="sxd-sec"><h5>Audit trail of this truck</h5>
                 <div class="sxd-trail">${(d.audit || []).map(a => `<div><b>${esc(a.timestamp)}</b> &middot; ${esc(a.username)} &middot; <span style="color:#fca5a5;">${esc(a.action)}</span><br>${esc(a.details)}${a.ip ? ` <small style="color:#94a3b8;">[${esc(a.ip)}]</small>` : ''}</div>`).join('') || '<div>No entries.</div>'}</div></div>`;
         sx$('sxd-title').innerHTML = `${esc(t.truck_reg_number)} <span style="font-size:0.9rem; font-weight:500; color:#94a3b8;">&middot; ${esc(t.company_name)}</span>`;
         sx$('sxd-body').innerHTML = html;
+        sxShowSeals(t);
+    }
+
+    async function sxShowSeals(t) {
+        const box = sx$('sxd-seals'); if (!box) return;
+        try {
+            const r = await window.BiomassAPI.adminSealRegister({ q: t.sample1_barcode_id, limit: 20 });
+            if (!r || !r.success) throw new Error((r && r.message) || 'Could not load the seals.');
+            const rows = (r.rows || []).filter(x => x.sample === t.sample1_barcode_id);
+            const line = (kind, name) => {
+                const x = rows.find(y => y.kind === kind);
+                if (x) return `<div><b>${name}:</b> serial <b>${esc(x.serial)}</b> &middot; ${esc(x.status === 'USED' ? 'linked' : x.status)} by ${esc(x.used_by || x.scanned_by || '-')} on ${esc(x.used_at ? new Date(x.used_at).toLocaleString('en-GB') : '-')}</div>`;
+                return `<div><b>${name}:</b> ${t.seal_required ? '<span style="color:#f59e0b;">not linked yet</span>' : 'not needed'}</div>`;
+            };
+            box.innerHTML = (t.bottom_of ? '' : line('LAB', 'Test seal (Lab 1)')) + line('COMP', 'Mixing seal');
+        } catch (e) { box.textContent = e.message || 'Seal system not installed.'; }
     }
 
     async function sxLoadCompanies() {
@@ -11277,7 +11295,7 @@ window.skelRows = function (cols, rows) {
     }
     window.labSealFlow = {
         before: async (plainId) => {
-            if (SG.mode !== 'on') return true;
+            if (SG.mode !== 'on') { await SG.refresh(); try { applyLabSealUi(); } catch (e) { /* no seal box on this screen */ } }
             if (canScan() && labSeal.pending) {
                 const r = await api().sealClear({ code: labSeal.pending, kind: 'LAB', qr: plainId });
                 labSeal.pending = null; applyLabSealUi();
@@ -11329,7 +11347,8 @@ window.skelRows = function (cols, rows) {
     window.mixSealFlow = {
         // before the mixing scan of a container: true = go on, false = stop (a message has been shown)
         before: async (plainId) => {
-            if (SG.mode !== 'on' || role0() !== 'lab1f') return true;
+            if (role0() !== 'lab1f') return true;
+            if (SG.mode !== 'on') { await SG.refresh(); try { applyMixLock(); } catch (e) { /* no seal box on this screen */ } }
             let g; try { g = await api().sealGate({ qr: plainId, kind: 'COMP' }); } catch (e) { await SG.showVerdict(false, 'NOT ALLOWED', e.message || 'Could not check the seal.'); return false; }
             if (!g || !g.required || g.ok) { applyMixLock(); return true; }          // earlier sample, cancelled QR, or its seal is already linked
             if (!mixSeal.pending) { applyMixLock(); await SG.showVerdict(false, 'SEALED CONTAINER', 'This container is sealed. Choose "New sample (with seal)", scan its seal (Step 1), then the container QR.'); return false; }

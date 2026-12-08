@@ -20,7 +20,7 @@
     try {
       var m = SG.backend && SG.backend.mode ? await SG.backend.mode() : ((SG.backend && await SG.backend.enabled()) ? 'on' : 'off');
       SG.mode = (m === 'on' || m === 'preview') ? m : 'off';
-    } catch (e) { SG.mode = 'off'; }
+    } catch (e) { /* no network for a moment: keep what we knew, never switch the seal step off by accident */ }
     SG.enabled = SG.mode === 'on'; return SG.enabled;
   };
   // seals carry no printed number: typing is only for the stand-alone demo and the simulated preview

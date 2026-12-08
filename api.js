@@ -480,7 +480,7 @@
         async superLotVendors(o) { return rpc('bm_super_lot_vendors', o); },
         async superSealTrucks(o) { return rpc('bm_super_seal_trucks', o || {}); },
         async superSealWaive(o) { return rpc('bm_super_seal_waive', o); },
-        async superSealTokens() { return rpc('bm_super_seal_tokens', {}); },
+        async sealMatch(o) { return rpc('bm_seal_match', o); },
         async superSealRelease(o) { return rpc('bm_super_seal_release', o); },
         async superSealDownload(o) { return rpc('bm_super_seal_download', o); },
         async adminSealLot(o) { return rpc('bm_admin_seal_lot', o); },

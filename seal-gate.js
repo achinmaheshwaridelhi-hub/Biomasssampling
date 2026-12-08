@@ -68,7 +68,13 @@
   // returns { code, method } or null. The seal pattern is private: only SealCode can read it (lib/seal-code.js)
   SG.decodeFile = async function (file) {
     if (!window.SealCode) return null;
-    var t = await window.SealCode.decodeFile(file); return t ? { code: t, method: 'SealCode' } : null;
+    var r = await window.SealCode.readFile(file);
+    if (r.token) return { code: r.token, method: 'SealCode' };
+    // broken tag: only part of it could be read, so the database says which of our seals it is (only when one is far ahead of all others)
+    if (r.reads.length && SG.backend && SG.backend.match) {
+      try { var m = await SG.backend.match({ reads: r.reads.slice(0, 4).map(function (x) { return x.v; }) }); if (m && m.sure && m.token) return { code: m.token, method: 'matched' }; } catch (e) { /* database file not installed */ }
+    }
+    return null;
   };
 
   // ---------- the window ----------

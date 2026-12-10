@@ -30,9 +30,9 @@
     <meta http-equiv="Expires" content="0">
     <!-- Premium Stylesheet -->
     <script>try{var t=localStorage.getItem("BIOMASS_THEME");if(t==="light")document.documentElement.setAttribute("data-theme","light")}catch(e){}</script>
-    <link rel="stylesheet" href="theme-light.css?v=20261214_v116">
-    <link rel="stylesheet" href="style.css?v=20261214_v116">
-    <link rel="stylesheet" href="seal-gate.css?v=20261214_v116">
+    <link rel="stylesheet" href="theme-light.css?v=20261217_v119">
+    <link rel="stylesheet" href="style.css?v=20261217_v119">
+    <link rel="stylesheet" href="seal-gate.css?v=20261217_v119">
     <!-- Chart.js 4.4.4 for the Executive Management Dashboard: the app's own copy (no outside server is trusted) -->
     <script src="lib/chart.umd.min.js"></script>
 </head>
@@ -1028,7 +1028,7 @@
                             <div class="form-group"><label for="seal-reg-from">Used / scanned from</label><input type="date" id="seal-reg-from"></div>
                             <div class="form-group"><label for="seal-reg-to">to</label><input type="date" id="seal-reg-to"></div>
                             <div class="form-group"><label for="seal-reg-q">Search (serial, truck, supplier)</label><input type="text" id="seal-reg-q" autocomplete="off"></div>
-                            <div class="form-group"><label for="seal-reg-sort">Sort by</label><select id="seal-reg-sort"><option value="date_desc">Scan date (newest first)</option><option value="date">Scan date (oldest first)</option><option value="serial">Seal no. (1 first)</option><option value="serial_desc">Seal no. (highest first)</option></select></div>
+                            <div class="form-group"><label for="seal-reg-sort">Order of the Excel / print list</label><select id="seal-reg-sort"><option value="date_desc">Scan date (newest first)</option><option value="date">Scan date (oldest first)</option><option value="serial">Seal no. (1 first)</option><option value="serial_desc">Seal no. (highest first)</option></select></div>
                         </div>
                         <div style="display:flex; gap:0.5rem; flex-wrap:wrap; margin: 0.3rem 0 0.8rem;">
                             <button type="button" class="btn btn-primary" id="seal-reg-go">Show register</button>
@@ -1036,7 +1036,8 @@
                             <button type="button" class="btn btn-secondary" id="seal-reg-print">Print / PDF</button>
                         </div>
                         <div id="seal-reg-sum" style="font-weight:600; margin-bottom:0.5rem;"></div>
-                        <div id="seal-reg-table" class="table-responsive"></div>
+                        <div id="seal-reg-table"></div>
+                        <div id="seal-reg-detail"></div>
                     </div>
                 </div>
             </div>
@@ -2362,16 +2363,17 @@
     <!-- Moisture-meter reader (trained offline OCR). Small loaders only; the ~8 MB engine in lib/ocr/ is fetched
          on first use. If these fail to load the app simply falls back to manual photo + typing. -->
     <script src="lib/ocr/moisture-reader-core.js?v=20261030_v63"></script>
-    <script src="lib/ocr/led-weight-reader.js?v=20261201_v1"></script>
-    <script src="lib/ocr/led-templates.js?v=20261030_v63"></script>
+    <script src="lib/ocr/led-weight-reader.js?v=20261216_v118"></script>
+    <script src="lib/ocr/led-templates.js?v=20261216_v118"></script>
+    <script src="lib/ocr/led-net.js?v=20261216_v118"></script>
     <script src="moisture-ocr.js?v=20261030_v63"></script>
 
     <!-- App JavaScript files -->
     <script src="lib/zip-store.js?v=20261103_v64" onerror="alert('CRITICAL: lib/zip-store.js failed to load!')"></script>
-    <script src="lib/seal-code.js?v=20261214_v116"></script>
-    <script src="seal-gate.js?v=20261214_v116"></script>
-    <script src="api.js?v=20261214_v116" onerror="alert('CRITICAL: api.js failed to load!')"></script>
-    <script src="app.js?v=20261214_v116" onerror="alert('CRITICAL: app.js failed to load!')"></script>
+    <script src="lib/seal-code.js?v=20261217_v119"></script>
+    <script src="seal-gate.js?v=20261217_v119"></script>
+    <script src="api.js?v=20261217_v119" onerror="alert('CRITICAL: api.js failed to load!')"></script>
+    <script src="app.js?v=20261217_v119" onerror="alert('CRITICAL: app.js failed to load!')"></script>
 
     <!-- MOBILE/APK FIX: make every table horizontally scrollable inside its card -->
     <script>

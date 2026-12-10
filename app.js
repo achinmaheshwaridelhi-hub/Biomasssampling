@@ -2242,7 +2242,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 `<span class="vendor-meta"><span class="lot-tag ${lotCls(r.lot)}">${esc(lotLabel(r.lot))}</span> &nbsp;PO ${esc(r.po_number || 'not set')}</span></div>`).join('')
             : '<div class="vendor-empty">No vendor matches' + (vendorLotFilter ? ' under ' + esc(lotLabel(vendorLotFilter)) : '') + '. You can still type a new supplier name.</div>';
     }
-    function showVendorList(showAll) { const box = document.getElementById('reg-vendor-list'); if (box) { renderVendorList(showAll); box.style.display = 'block'; } }
+    let vendorHideTimer = null;      // closing is delayed after the box loses focus; opening the list again must cancel that, or it vanishes at once
+    function showVendorList(showAll) { clearTimeout(vendorHideTimer); const box = document.getElementById('reg-vendor-list'); if (box) { renderVendorList(showAll); box.style.display = 'block'; } }
     function hideVendorList() { const box = document.getElementById('reg-vendor-list'); if (box) box.style.display = 'none'; }
     function pickVendor(i) {
         const rec = vendorShown[i], input = document.getElementById('reg-company');
@@ -2257,7 +2258,8 @@ document.addEventListener('DOMContentLoaded', function() {
         input.addEventListener('input', () => { updateVendorInfo(); showVendorList(false); });
         input.addEventListener('change', updateVendorInfo);
         input.addEventListener('focus', () => showVendorList(false));
-        input.addEventListener('blur', () => setTimeout(hideVendorList, 180));
+        input.addEventListener('blur', () => { clearTimeout(vendorHideTimer); vendorHideTimer = setTimeout(() => { if (document.activeElement !== input) hideVendorList(); }, 180); });
+        box.addEventListener('mousedown', (e) => e.preventDefault());      // dragging the list's scroll bar must not close it
         input.addEventListener('keydown', (e) => {
             const open = box.style.display !== 'none';
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -2275,6 +2277,7 @@ document.addEventListener('DOMContentLoaded', function() {
             const it = e.target.closest('.vendor-item');
             if (it) { e.preventDefault(); pickVendor(Number(it.getAttribute('data-i'))); }
         });
+        if (filter) filter.addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });     // a Lot button does not take the focus away
         if (filter) filter.addEventListener('click', (e) => {
             const b = e.target.closest('button[data-lot]');
             if (!b) return;
@@ -8894,31 +8897,56 @@ document.addEventListener('DOMContentLoaded', function() {
         const api = () => window.BiomassAPI, msg = sx$('sr-msg'), out = sx$('sr-seal');
         const check = (r) => { if (!r || !r.success) throw new Error((r && r.message) || 'Could not do that.'); return r; };
         let pending = [];
+        // a truck still waits for a seal when it is not waived and its test seal (not asked of a bottom sample) or its mixing seal is missing.
+        // Checked here as well as in the database, so an older database function (which also returns finished trucks) cannot hide the real ones.
+        const isPending = (r) => !r.waived && ((!r.lab && !r.bottom) || !r.comp);
         const find = async () => {
             msg.textContent = 'Please wait...';
             try {
                 const rows = check(await api().superSealTrucks({ q: '' })).rows;
-                pending = rows.filter(r => !r.waived);
+                pending = rows.filter(isPending);
                 const waived = rows.filter(r => r.waived);
                 msg.textContent = '';
                 const box = sx$('sr-pick'); box.value = ''; box.dataset.val = '';
-                box.placeholder = pending.length ? 'Type truck number, mixing code, vendor or date (' + pending.length + ' waiting)' : 'No truck is waiting for a seal';
+                const today = new Date().toLocaleDateString('en-CA'), older = pending.filter(r => String(r.date).slice(0, 10) < today).length;
+                box.placeholder = pending.length ? 'Type truck number, mixing code, vendor or date (' + pending.length + ' waiting' + (older ? ', ' + older + ' from earlier days' : '') + ')' : 'No truck is waiting for a seal';
                 sx$('sr-rows').innerHTML = waived.map(r => `<tr><td>${esc(dmy(r.date))}</td><td><b>${esc(r.reg)}</b><br><small>${esc(r.mixing_code)}</small></td><td>${esc(r.vendor)}</td>
                     <td><button type="button" class="btn btn-secondary btn-sm" data-id="${esc(r.truck_id)}" data-reg="${esc(r.reg)}">Require again</button></td></tr>`).join('');
             } catch (e) { msg.textContent = e.message || 'Failed (run the 2026-12-10 and 2026-12-11 SQL files).'; }
         };
         const need = (r) => [!r.lab && !r.bottom ? 'test' : '', !r.comp ? 'mixing' : ''].filter(Boolean).join(' + ') + ' seal pending';
         const pick = sx$('sr-pick'), words = (x) => String(x || '').toLowerCase().split(/\s+/).filter(Boolean), flat = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-        attachSug(pick, { minLen: 0, showAllOnFocus: true, delay: 80, noMatchHint: 'No waiting truck matches this.',
-            get: async (t) => { const w = words(t); return pending.filter(r => { const hay = [dmy(r.date), r.reg, r.mixing_code, r.vendor].join(' ').toLowerCase(); return w.every(k => hay.includes(k) || (flat(k) && flat(r.reg).includes(flat(k)))); })
-                .slice(0, 60).map(r => ({ value: r.truck_id, label: r.reg + ' \u00b7 ' + dmy(r.date), meta: esc(r.mixing_code + ' \u00b7 ' + r.vendor + ' \u00b7 ' + need(r)), kind: 'opt', n: 1 })); },
+        const matches = (list, t) => { const w = words(t); return list.filter(r => { const hay = [dmy(r.date), r.date, r.reg, r.mixing_code, r.vendor, r.truck_id].join(' ').toLowerCase(); return w.every(k => hay.includes(k) || (flat(k) && (flat(r.reg).includes(flat(k)) || flat(hay).includes(flat(k))))); }); };
+        const toItem = (r) => ({ value: r.truck_id, label: r.reg + ' \u00b7 ' + dmy(r.date), meta: esc(r.mixing_code + ' \u00b7 ' + r.vendor + ' \u00b7 ' + need(r)), kind: 'opt', n: 1 });
+        const byNewest = (a, b) => String(b.date).localeCompare(String(a.date)) || String(b.truck_id).localeCompare(String(a.truck_id));
+        // The list already holds every waiting truck of every day (newest first). While typing, the database is asked too, so a truck the
+        // list does not hold (an older database function returns only the latest 40 trucks) is still found by its number.
+        attachSug(pick, { minLen: 0, showAllOnFocus: true, delay: 80, noMatchHint: 'No waiting truck matches this (a truck that has both its seals is not listed).',
+            get: async (t, paint) => {
+                const local = matches(pending, t).sort(byNewest); const first = local.slice(0, 60).map(toItem);
+                if (String(t).trim().length < 2) return first;
+                if (paint && first.length) paint(first);
+                let extra = [];
+                try { extra = check(await api().superSealTrucks({ q: String(t).trim() })).rows.filter(isPending); } catch (e) { /* the list above still works */ }
+                const seen = {}; local.forEach(r => { seen[r.truck_id] = 1; });
+                const more = extra.filter(r => !seen[r.truck_id] && matches([r], t).length);
+                more.forEach(r => { if (!pending.some(p => p.truck_id === r.truck_id)) pending.push(r); });
+                return local.concat(more).sort(byNewest).slice(0, 60).map(toItem);
+            },
             pick: (it, input) => { input.value = it.label; input.dataset.val = String(it.value); input.dataset.label = it.label; } });
         pick.addEventListener('input', () => { if (pick.value !== pick.dataset.label) pick.dataset.val = ''; });
         const ask = (id, reg, undo) => openSuperEdit((undo ? 'Require the seal again: ' : 'Waive the seal: ') + reg,
             undo ? 'The labs will ask for the seal of this truck again.' : 'The labs can test and mix this truck without any seal.', [],
             async (v, why) => { check(await api().superSealWaive({ truck_id: id, undo: undo, reason: why })); }, { saveLabel: 'Confirm', after: find });
         sx$('sr-find').onclick = find;
-        sx$('sr-waive').onclick = () => { const r = pending.find(x => x.truck_id === sx$('sr-pick').dataset.val); if (r) ask(r.truck_id, r.reg, false); else msg.textContent = 'Choose a truck first.'; };
+        sx$('sr-waive').onclick = () => {
+            let r = pending.find(x => x.truck_id === sx$('sr-pick').dataset.val);
+            if (!r) {                                          // typed but not clicked: accept it when exactly one waiting truck fits
+                const t = sx$('sr-pick').value.trim(), m = t ? matches(pending, t) : [];
+                if (m.length === 1) r = m[0]; else if (m.length > 1) { msg.textContent = m.length + ' trucks fit "' + t + '". Pick one from the list.'; return; }
+            }
+            if (r) { msg.textContent = ''; ask(r.truck_id, r.reg, false); } else msg.textContent = 'Choose a truck first.';
+        };
         sx$('sr-rows').onclick = (e) => { const b = e.target.closest('button[data-id]'); if (b) ask(b.dataset.id, b.dataset.reg, true); };
         find();
         const seals = sx$('sx-lg-nav') && sx$('sx-lg-nav').querySelector('[data-lg="seals"]');
@@ -11417,6 +11445,7 @@ window.skelRows = function (cols, rows) {
         const u = api().getCurrentUser && api().getCurrentUser();
         if (!u || u.role !== 'admin') return;
         let r; try { r = await api().adminSealStock(); } catch (e) { $('seal-stock-line').textContent = 'Seal codes are not installed yet (run the seal SQL files).'; return; }
+        lotInfo = r.lots || [];
         $('seal-stock-line').textContent = 'Unused codes: ' + r.available + '  (enough for about ' + r.samples_left + ' samples)   |   Used: ' + r.used + (r.voided ? '   |   Discarded: ' + r.voided : '');
         const b = $('seal-low-banner'); b.style.display = r.low ? '' : 'none';
         if (r.low) b.textContent = 'LOW SEAL STOCK: only about ' + r.samples_left + ' samples\' worth of seal codes are left. Generate a fresh lot and send it for printing now.';
@@ -11444,8 +11473,15 @@ window.skelRows = function (cols, rows) {
         msgEl.textContent = ''; return t;
     }
     // ---------- Look up (read only) ----------
-    async function lookUp(query) {
-        const msg = $('seal-look-msg'), box = $('seal-look-result'); box.style.display = 'none'; msg.textContent = 'Looking up...';
+    let lotInfo = [];                                   // the lots with their tag sizes (filled by paint)
+    async function printOne(f, how, msg) {
+        if (f.status !== 'GENERATED' && !confirm('Seal ' + f.serial + ' is already ' + (STATUS_TXT[f.status] || f.status).toLowerCase() + '. Print another copy of it?')) return;
+        const l = lotInfo.find(x => String(x.id) === String(f.lot)) || {}, tw = Number(l.tag_w) || 30, th = Number(l.tag_h) || 10;
+        const res = { lot: f.lot, tokens: [f.token], serials: [f.serial] };
+        try { if (how === 'png') await pngDownload(res, tw, th); else await printLot(res, tw, th, f.lot); } catch (e) { msg.textContent = e.message || 'Could not print.'; }
+    }
+    async function lookUp(query, where) {
+        const msg = where ? where.msg : $('seal-look-msg'), box = where ? where.box : $('seal-look-result'); box.style.display = 'none'; msg.textContent = 'Looking up...';
         try {
             const f = await api().adminSealFind(query);
             if (!f || !f.success) throw new Error((f && f.message) || 'Could not look it up.');
@@ -11460,15 +11496,19 @@ window.skelRows = function (cols, rows) {
                 row('Used for', esc(KIND_TXT[f.kind] || '-')) + row('Linked truck', f.truck ? esc(truckTxt(f.truck)) : '-') + row('Sample QR', esc(f.sample || '-')) +
                 row('Scanned by', f.scanned_by ? esc(f.scanned_by) + ' at ' + esc(dt(f.scanned_at)) : '-') + row('Used by', f.used_by ? esc(f.used_by) + ' (' + esc(f.used_role || '') + ') at ' + esc(dt(f.used_at)) : '-') +
                 (f.void_reason ? row('Discarded', esc(f.void_reason) + ' by ' + esc(f.voided_by || '') + ' at ' + esc(dt(f.voided_at))) : '') + (f.admin_note ? row('Admin note', esc(f.admin_note)) : '') +
-                '</tbody></table></div><div id="seal-look-actions" style="display:flex;gap:.5rem;flex-wrap:wrap;margin:.8rem 0;"></div>' +
+                '</tbody></table></div><div class="seal-acts" style="display:flex;gap:.5rem;flex-wrap:wrap;margin:.8rem 0;"></div>' +
                 '<h4 style="margin:.6rem 0 .4rem;">History</h4>' + (hist ? '<div class="table-responsive"><table><thead><tr><th>When</th><th>Who</th><th>Event</th><th>Details</th></tr></thead><tbody>' + hist + '</tbody></table></div>' : '<p style="color:var(--text-muted)">No events recorded yet.</p>');
             box.style.display = '';
-            const acts = $('seal-look-actions'), add = (label, cls, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn ' + cls + ' btn-sm'; b.textContent = label; b.onclick = fn; acts.appendChild(b); };
+            const acts = box.querySelector('.seal-acts'), add = (label, cls, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn ' + cls + ' btn-sm'; b.textContent = label; b.onclick = fn; acts.appendChild(b); };
             const act = async (fn, ask, def, okMsg) => {
                 const why = prompt(ask, def); if (why === null) return;
-                try { const r = await fn(why); if (!r || !r.success) throw new Error((r && r.message) || 'Not done.'); msg.textContent = okMsg(r); await lookUp({ serial: f.serial }); paint(); }
+                try { const r = await fn(why); if (!r || !r.success) throw new Error((r && r.message) || 'Not done.'); await lookUp({ serial: f.serial }, where); msg.textContent = okMsg(r); paint(); if (where && where.after) where.after(); }
                 catch (e) { msg.textContent = e.message || 'Failed.'; }
             };
+            if (f.token) {
+                add('Print this seal', 'btn-primary', () => printOne(f, 'print', msg));
+                add('Download image (PNG)', 'btn-secondary', () => printOne(f, 'png', msg));
+            }
             if (st === 'GENERATED' || st === 'SCANNED') {
                 add('Discard (damaged)', 'btn-secondary', () => act((w) => api().adminSealDiscard({ token: f.token, reason: w }), 'Discard serial ' + f.serial + ' for ever? Type the reason:', 'Physically damaged', (r) => 'Serial ' + r.serial + ' was discarded.'));
                 add('Mark as scanned', 'btn-secondary', () => act((w) => api().adminSealMarkScanned({ token: f.token, reason: w }), 'Mark serial ' + f.serial + ' as scanned (used) without linking it to a sample? Type the reason:', '', (r) => 'Serial ' + r.serial + ' is now marked as scanned.'));
@@ -11502,31 +11542,89 @@ window.skelRows = function (cols, rows) {
         sel.innerHTML = list.length ? list.map(x => '<option value="' + esc(x.truck_id) + '">' + esc(x.truck_reg_number + ' · ' + x.company_name + ' · ' + dd(x.entry_date) + ' · ' + x.truck_id) + '</option>').join('') : '<option value="">-- no truck found --</option>';
     }
     // ---------- Register ----------
-    let regRows = [], regSum = '';
-    async function regLoad() {
-        const sum = $('seal-reg-sum'), tb = $('seal-reg-table'); sum.textContent = 'Loading...';
-        try {
-            const r = await api().adminSealRegister({ status: $('seal-reg-status').value, kind: $('seal-reg-kind').value, lot: $('seal-reg-lot').value, from: $('seal-reg-from').value, to: $('seal-reg-to').value, q: $('seal-reg-q').value.trim(), sort: $('seal-reg-sort').value, limit: 3000 });
-            if (!r || !r.success) throw new Error((r && r.message) || 'Could not load the register.');
-            regRows = r.rows || [];
-            const c = r.counts || {};
-            regSum = r.total + ' seal(s)' + (r.total > r.shown ? ' (first ' + r.shown + ' shown)' : '') + ' | Unused ' + (c.GENERATED || 0) + ' | Scanned, not linked ' + (c.SCANNED || 0) + ' | Used ' + (c.USED || 0) + ' | Discarded ' + (c.VOIDED || 0);
-            sum.textContent = regSum;
-            regDraw();
-        } catch (e) { sum.textContent = e.message || 'Failed.'; }
+    // A "housie" sheet: 100 seal numbers (10 x 10) at a time; a circle shows what happened to the seal; a click shows its history below.
+    // regRows = the seals that match the filters (for Excel / print), sheet = every seal by number (for the circles).
+    let regRows = [], regSum = '', sheet = new Map(), hits = null, regPage = 0, regSel = 0, regSeq = 0;
+    const MARK = { USED: 'used', SCANNED: 'scanned', VOIDED: 'voided', GENERATED: 'unused' };
+    async function regFetch(params) {
+        const ask = async (sort) => { const r = await api().adminSealRegister(Object.assign({}, params, { sort, limit: 3000 })); if (!r || !r.success) throw new Error((r && r.message) || 'Could not load the register.'); return r; };
+        const r = await ask(params.sort || 'serial');
+        if (!params.sort && r.total > r.shown) {                    // more seals than one answer holds: fetch from the top end as well
+            const seen = new Set(r.rows.map(x => x.serial));
+            (await ask('serial_desc')).rows.forEach(x => { if (!seen.has(x.serial)) r.rows.push(x); });
+        }
+        return r;
     }
-    // sorted by seal number or by the date it was scanned (never-scanned seals come last); Excel and print follow the same order
+    async function regLoad(keep) {
+        const sum = $('seal-reg-sum'), tb = $('seal-reg-table'), seq = ++regSeq; sum.textContent = 'Loading...';
+        try {
+            const f = { status: $('seal-reg-status').value, kind: $('seal-reg-kind').value, lot: $('seal-reg-lot').value, from: $('seal-reg-from').value, to: $('seal-reg-to').value, q: $('seal-reg-q').value.trim() };
+            const filtered = !!(f.status || f.kind || f.from || f.to || f.q);
+            const [r, all] = await Promise.all([regFetch(Object.assign({ sort: $('seal-reg-sort').value }, f)), regFetch({ lot: f.lot })]);
+            if (seq !== regSeq) return;                             // a newer request is on the way
+            regRows = r.rows || [];
+            sheet = new Map((all.rows || []).map(x => [Number(x.serial), x]));
+            hits = filtered ? new Set(regRows.map(x => Number(x.serial))) : null;
+            const c = r.counts || {};
+            regSum = r.total + ' seal(s)' + (r.total > r.shown ? ' (first ' + r.shown + ' in the Excel / print list)' : '') + ' | Unused ' + (c.GENERATED || 0) + ' | Scanned, not linked ' + (c.SCANNED || 0) + ' | Used ' + (c.USED || 0) + ' | Discarded ' + (c.VOIDED || 0);
+            sum.textContent = regSum;
+            regSort();
+            if (keep !== true) {                                    // open the sheet of the first match, else of the latest scan
+                let first = hits ? regRows[0] : null;
+                if (!first) sheet.forEach(x => { if (when(x) && (!first || when(x) > when(first))) first = x; });
+                regPage = first ? Math.floor((first.serial - 1) / 100) : sheet.size ? Math.floor((Math.min(...sheet.keys()) - 1) / 100) : 0;
+                regSel = 0; $('seal-reg-detail').innerHTML = '';
+                if (/^\d+$/.test(f.q) && sheet.has(Number(f.q))) { regPage = Math.floor((f.q - 1) / 100); regDraw(); regOpen(Number(f.q)); return; }
+            }
+            regDraw();
+        } catch (e) { sum.textContent = e.message || 'Failed.'; tb.innerHTML = ''; }
+    }
+    const when = (x) => Date.parse(x.used_at || x.scanned_at || '') || 0;
+    // order of the Excel / print list: by seal number or by the date it was scanned (never-scanned seals come last)
+    function regSort() {
+        const by = $('seal-reg-sort').value, down = /_desc$/.test(by);
+        regRows.sort((a, b) => {
+            if (by.indexOf('date') !== 0) return down ? b.serial - a.serial : a.serial - b.serial;
+            const x = when(a), y = when(b);
+            if (!x || !y) return (x ? -1 : y ? 1 : a.serial - b.serial);
+            return (down ? y - x : x - y) || a.serial - b.serial;
+        });
+    }
     function regDraw() {
-            const tb = $('seal-reg-table'), by = $('seal-reg-sort').value, down = /_desc$/.test(by);
-            const when = (x) => Date.parse(x.used_at || x.scanned_at || '') || 0;
-            regRows.sort((a, b) => {
-                if (by.indexOf('date') !== 0) return down ? b.serial - a.serial : a.serial - b.serial;
-                const x = when(a), y = when(b);
-                if (!x || !y) return (x ? -1 : y ? 1 : a.serial - b.serial);
-                return (down ? y - x : x - y) || a.serial - b.serial;
-            });
-            tb.innerHTML = regRows.length ? '<table data-page="50"><thead><tr><th>Serial</th><th>Lot</th><th>Status</th><th>Used for</th><th>Truck</th><th>Supplier</th><th>Sample QR</th><th>Date</th><th>By</th><th>Note</th></tr></thead><tbody>' +
-                regRows.map(x => '<tr><td><b>' + esc(x.serial) + '</b></td><td>' + esc(x.lot) + '</td><td>' + esc(STATUS_TXT[x.status] || x.status) + '</td><td>' + esc(x.lab || '') + '</td><td>' + esc(x.truck ? x.truck.truck_reg_number : '') + '</td><td>' + esc(x.truck ? x.truck.company_name : '') + '</td><td>' + esc(x.sample || '') + '</td><td>' + esc(dt(x.used_at || x.scanned_at)) + '</td><td>' + esc(x.used_by || x.scanned_by || '') + '</td><td>' + esc(x.void_reason || x.admin_note || '') + '</td></tr>').join('') + '</tbody></table>' : '<p style="color:var(--text-muted)">No seals match.</p>';
+        const tb = $('seal-reg-table');
+        if (!sheet.size) { tb.innerHTML = '<p style="color:var(--text-muted)">No seals found.</p>'; return; }
+        const blocks = [...new Set([...sheet.keys()].map(n => Math.floor((n - 1) / 100)))].sort((a, b) => a - b);
+        if (blocks.indexOf(regPage) < 0) regPage = blocks[0];
+        const at = blocks.indexOf(regPage), start = regPage * 100 + 1, label = (p) => (p * 100 + 1) + ' to ' + (p * 100 + 100);
+        const found = (p) => hits ? [...hits].filter(n => Math.floor((n - 1) / 100) === p).length : 0;
+        const n = { used: 0, scanned: 0, voided: 0, unused: 0 };
+        let cells = '';
+        for (let s = start; s < start + 100; s++) {
+            const x = sheet.get(s);
+            if (!x) { cells += '<button type="button" class="seal-no none" disabled>' + s + '</button>'; continue; }
+            const m = MARK[x.status] || 'unused'; n[m]++;
+            cells += '<button type="button" class="seal-no ' + m + (hits && !hits.has(s) ? ' dim' : '') + (s === regSel ? ' sel' : '') + '" data-s="' + s + '" title="Seal ' + s + ': ' + esc(STATUS_TXT[x.status] || x.status) + '"><span>' + s + '</span></button>';
+        }
+        tb.innerHTML = '<div class="seal-sheet-nav"><button type="button" class="btn btn-secondary btn-sm" data-go="-1" aria-label="Previous 100"' + (at <= 0 ? ' disabled' : '') + '>&#9664;</button>' +
+            '<select id="seal-sheet-pick" aria-label="Seal numbers shown">' + blocks.map(p => '<option value="' + p + '"' + (p === regPage ? ' selected' : '') + '>Seals ' + label(p) + (hits ? ' (' + found(p) + ' match)' : '') + '</option>').join('') + '</select>' +
+            '<button type="button" class="btn btn-secondary btn-sm" data-go="1" aria-label="Next 100"' + (at >= blocks.length - 1 ? ' disabled' : '') + '>&#9654;</button></div>' +
+            '<div class="seal-sheet">' + cells + '</div>' +
+            '<div class="seal-legend"><span><i class="used"></i>Used ' + n.used + '</span><span><i class="scanned"></i>Scanned, not linked ' + n.scanned + '</span><span><i class="voided"></i>Discarded ' + n.voided + '</span><span><i class="unused"></i>Unused ' + n.unused + '</span>' +
+            (hits ? '<span>Faded numbers do not match the filters.</span>' : '') + '<span>Click a number to see its history.</span></div>';
+        tb.onclick = (e) => {
+            const go = e.target.closest('button[data-go]'), no = e.target.closest('button[data-s]');
+            if (go) { regPage = blocks[blocks.indexOf(regPage) + Number(go.dataset.go)]; regDraw(); }
+            else if (no) regOpen(Number(no.dataset.s));
+        };
+        $('seal-sheet-pick').onchange = (e) => { regPage = Number(e.target.value); regDraw(); };
+    }
+    async function regOpen(serial) {
+        regSel = serial;
+        $('seal-reg-table').querySelectorAll('button[data-s]').forEach(b => b.classList.toggle('sel', Number(b.dataset.s) === serial));
+        const d = $('seal-reg-detail');
+        d.innerHTML = '<h4 style="margin:1rem 0 .4rem;">Seal ' + esc(serial) + '</h4><div class="seal-d-msg" style="font-size:.9rem;"></div><div class="seal-d-box"></div>';
+        await lookUp({ serial }, { msg: d.querySelector('.seal-d-msg'), box: d.querySelector('.seal-d-box'), after: () => regLoad(true) });
+        if (regSel === serial && d.scrollIntoView) d.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
     const regCells = (x) => [x.serial, x.lot, STATUS_TXT[x.status] || x.status, x.lab || '', x.truck ? x.truck.truck_reg_number : '', x.truck ? x.truck.company_name : '', x.sample || '', dt(x.used_at || x.scanned_at), x.used_by || x.scanned_by || '', x.void_reason || x.admin_note || ''];
     const REG_HEAD = ['Serial', 'Lot', 'Status', 'Used for', 'Truck', 'Supplier', 'Sample QR', 'Date', 'By', 'Note'];
@@ -11584,8 +11682,8 @@ window.skelRows = function (cols, rows) {
             } catch (e) { msg.textContent = e.message || 'Failed.'; }
         };
         // register
-        $('seal-reg-go').onclick = regLoad;
-        $('seal-reg-sort').onchange = () => { if (regRows.length) regLoad(); };
+        $('seal-reg-go').onclick = () => regLoad();
+        $('seal-reg-sort').onchange = () => { if (regRows.length) regLoad(true); };
         $('seal-reg-q').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); regLoad(); } };
         $('seal-reg-csv').onclick = () => {
             if (!regRows.length) { alert('Press Show register first.'); return; }

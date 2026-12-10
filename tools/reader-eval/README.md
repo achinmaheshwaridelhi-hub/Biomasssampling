@@ -25,6 +25,10 @@ Nothing leaves your computer; the photos and labels are private and are **not** 
 4. **1 - Measure the readers as they are now**: right/wrong per kind, how often a reading with 75 %+ confidence is wrong, and a table of "confidence vs how often it was really right".
    **2 - Does learning help?**: 5-fold cross-validation. Every photo is tested with examples learned only from the *other* photos. It tells you how many readings learning fixed and how many it broke.
 
+## Training the fineness reader
+
+After importing the zips: `python3 -I train_led.py` (needs numpy). It writes `lib/ocr/led-net.js` and adds the hard digits to `lib/ocr/led-templates.js`. Then run step 1 on the page and check that no wrong reading has 75 %+ confidence.
+
 ## Other photo sets (e.g. weighment scale photos)
 
 ```bash

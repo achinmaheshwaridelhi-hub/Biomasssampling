@@ -471,6 +471,7 @@
         async sealClear(o) { return (o && o.kind === 'COMP') ? rpc('bm_seal_comp_scan', { code: o.code, qr: o.qr || '' }) : rpc('bm_seal_clear', o); },
         async sealMixState(o) { return rpc('bm_seal_mix_state', o || {}); },
         async sealGate(o) { return rpc('bm_seal_gate', o); },
+        async sealVoidReplaced(o) { return rpc('bm_seal_void_replaced', o); },     // container replaced by a bottom sample: the scanned seal is discarded
         async superSealStatus() { return rpc('bm_super_seal_status', {}); },
         async superSealSwitch(mode, reason) { return rpc('bm_super_seal_switch', { mode: mode, reason: reason || '' }); },
         async adminSealStock() { return rpc('bm_admin_seal_stock', {}); },

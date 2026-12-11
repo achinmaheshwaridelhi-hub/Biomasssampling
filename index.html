@@ -30,11 +30,11 @@
     <meta http-equiv="Expires" content="0">
     <!-- Premium Stylesheet -->
     <script>try{var t=localStorage.getItem("BIOMASS_THEME");if(t==="light")document.documentElement.setAttribute("data-theme","light")}catch(e){}</script>
-    <link rel="stylesheet" href="theme-light.css?v=20261217_v119">
-    <link rel="stylesheet" href="style.css?v=20261217_v119">
-    <link rel="stylesheet" href="seal-gate.css?v=20261217_v119">
+    <link rel="stylesheet" href="theme-light.css?v=20261220_v122">
+    <link rel="stylesheet" href="style.css?v=20261220_v122">
+    <link rel="stylesheet" href="seal-gate.css?v=20261220_v122">
     <!-- Chart.js 4.4.4 for the Executive Management Dashboard: the app's own copy (no outside server is trusted) -->
-    <script src="lib/chart.umd.min.js"></script>
+    <script src="lib/chart.umd.min.js" defer></script>
 </head>
 <body>
 
@@ -107,6 +107,20 @@
                             <div class="ntpc-stat"><div class="ntpc-stat-n sk" data-k="weighment_month_mt">&nbsp;</div><div class="ntpc-stat-l">Weighment this month (MT)</div></div>
                             <div class="ntpc-stat"><div class="ntpc-stat-n sk" data-k="companies_today">&nbsp;</div><div class="ntpc-stat-l">Companies today</div></div>
                         </div>
+                        <script>
+                        // last numbers of TODAY, shown at once; fresh ones replace them when the app has loaded
+                        try {
+                            var s = JSON.parse(localStorage.getItem('BIOMASS_STATS') || 'null');
+                            if (s && s.as_of === new Date(Date.now() + 19800000).toISOString().slice(0, 10)) {
+                                document.querySelectorAll('#public-stats .ntpc-stat-n').forEach(function (el) {
+                                    var k = el.getAttribute('data-k'), v = s[k];
+                                    if (v === null || v === undefined) return;
+                                    el._last = Number(v); el.classList.remove('sk');
+                                    el.textContent = Number(v).toLocaleString('en-IN', /_mt$/.test(k) ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : {});
+                                });
+                            }
+                        } catch (e) { /* no saved numbers */ }
+                        </script>
                     </div>
                     <div class="login-container card">
                         <div class="login-header">
@@ -131,6 +145,14 @@
                         Sign In Securely
                     </button>
                 </form>
+                <script>
+                // You can type and press Sign In while the app is still loading: it signs in as soon as it is ready.
+                document.getElementById('login-form').addEventListener('submit', function (e) {
+                    if (window.__appReady) return;
+                    e.preventDefault(); window.__loginWaiting = true;
+                    var b = document.getElementById('btn-login-submit'); b.disabled = true; b.textContent = 'Signing in...';
+                });
+                </script>
                 <div id="install-box" style="display: none; margin-top: 1rem;">
                     <button type="button" id="btn-install-app" class="btn btn-secondary" style="width: 100%; display: none;">Install this app on your device</button>
                     <div id="install-ios-hint" style="display: none; font-size: 0.8rem; color: var(--text-muted); line-height: 1.5; text-align: center;">
@@ -2370,10 +2392,10 @@
 
     <!-- App JavaScript files -->
     <script src="lib/zip-store.js?v=20261103_v64" onerror="alert('CRITICAL: lib/zip-store.js failed to load!')"></script>
-    <script src="lib/seal-code.js?v=20261217_v119"></script>
-    <script src="seal-gate.js?v=20261217_v119"></script>
-    <script src="api.js?v=20261217_v119" onerror="alert('CRITICAL: api.js failed to load!')"></script>
-    <script src="app.js?v=20261217_v119" onerror="alert('CRITICAL: app.js failed to load!')"></script>
+    <script src="lib/seal-code.js?v=20261220_v122"></script>
+    <script src="seal-gate.js?v=20261220_v122"></script>
+    <script src="api.js?v=20261220_v122" onerror="alert('CRITICAL: api.js failed to load!')"></script>
+    <script src="app.js?v=20261220_v122" onerror="alert('CRITICAL: app.js failed to load!')"></script>
 
     <!-- MOBILE/APK FIX: make every table horizontally scrollable inside its card -->
     <script>

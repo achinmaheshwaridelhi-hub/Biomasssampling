@@ -1997,7 +1997,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     // ================= SESSION ROUTING & CONTROL =================
-    function routeSession() {
+    function routeSession(keepTyped) {       // keepTyped: first run on page load - what the user already typed must stay
         // Stop any running camera streams or scanners first
         stopAllCameras();
 
@@ -2009,8 +2009,10 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!user) {
             appHeader.style.display = 'none';
             screens.login.classList.add('active');
-            document.getElementById('login-username').value = '';
-            document.getElementById('login-password').value = '';
+            if (keepTyped !== true) {
+                document.getElementById('login-username').value = '';
+                document.getElementById('login-password').value = '';
+            }
             return;
         }
 
@@ -11087,7 +11089,13 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     // ================= CORE RUNNER ON LOAD =================
-    routeSession();
+    routeSession(true);
+    // "Sign In" pressed while the app was still loading (see index.html): do it now
+    window.__appReady = true;
+    if (window.__loginWaiting) {
+        const b = document.getElementById('btn-login-submit'); b.disabled = false; b.textContent = 'Sign In Securely';
+        if (!window.BiomassAPI.getCurrentUser()) { if (loginForm.requestSubmit) loginForm.requestSubmit(); else b.click(); }
+    }
     // a signed-in session that was left open: is this computer still approved for the login? (the lock may have been switched on meanwhile)
     if (window.BiomassAPI.getCurrentUser()) window.BiomassAPI.deviceCheck().then(r => { if (r && r.lock && !r.verified) routeSession(); }).catch(() => { /* ignore */ });
     try {   // message left by hardSignOut() (session could not be renewed) - shown on the fresh login screen
@@ -11164,6 +11172,7 @@ window.skelRows = function (cols, rows) {
             if (!loginOn() || !window.BiomassAPI || !window.BiomassAPI.publicStats) return;
             try {
                 const d = await window.BiomassAPI.publicStats();
+                try { localStorage.setItem('BIOMASS_STATS', JSON.stringify(d)); } catch (e) { /* storage blocked */ }     // shown at once next time (index.html)
                 document.querySelectorAll('#public-stats .ntpc-stat-n').forEach(el => {
                     const v = d && d[el.dataset.k];
                     el.classList.remove('sk');
@@ -11172,7 +11181,7 @@ window.skelRows = function (cols, rows) {
                     countUp(el, el.dataset.k, Number(v));
                 });
             } catch (e) {
-                document.querySelectorAll('#public-stats .ntpc-stat-n').forEach(el => { el.classList.remove('sk'); el.textContent = '-'; });
+                document.querySelectorAll('#public-stats .ntpc-stat-n.sk').forEach(el => { el.classList.remove('sk'); el.textContent = '-'; });
             }
         }
         loadStats();
@@ -11289,19 +11298,30 @@ window.skelRows = function (cols, rows) {
     }
 
     // ---- Fineness login: scan the seal ONCE, then the sample QR (pairs the two). The Moisture login only checks. ----
-    const labSeal = { pending: null, bypass: false };
+    // A seal accepted at Step 1 is remembered for 55 minutes (the database allows 60), also when the tablet reloads the page after the camera.
+    // Without this the seal stays "scanned, not linked" for ever.
+    function sealHeld(key) {
+        const user = () => { const u = api().getCurrentUser && api().getCurrentUser(); return (u && u.username) || ''; };
+        return {
+            bypass: false,
+            get pending() { try { const v = JSON.parse(localStorage.getItem(key) || 'null'); return v && v.user === user() && Date.now() - v.at < 55 * 60000 ? v.code : null; } catch (e) { return this._mem || null; } },
+            set pending(code) { this._mem = code; try { if (code) localStorage.setItem(key, JSON.stringify({ code, user: user(), at: Date.now() })); else localStorage.removeItem(key); } catch (e) { /* storage blocked: kept in memory */ } }
+        };
+    }
+    const labSeal = sealHeld('BIOMASS_SEAL_LAB');
     const role0 = () => { const u = api().getCurrentUser && api().getCurrentUser(); return u && u.role; };
     const canScan = () => ['lab1f', 'lab1'].includes(role0());
     function applyLabSealUi() {
         const trig = document.getElementById('lab1-scan-trigger'); if (!trig) return;
         let box = document.getElementById('lab1-sealscan-box');
         const live = SG.mode === 'on' && canScan(), prev = SG.mode === 'preview' && canScan();
-        if (!live && !prev) { if (box) box.remove(); trig.classList.remove('sg-locked'); labSeal.pending = null; labSeal.bypass = false; return; }
+        if (!live && !prev) { if (box) box.remove(); trig.classList.remove('sg-locked'); labSeal.bypass = false; return; }
         if (!box) {
             box = document.createElement('div'); box.id = 'lab1-sealscan-box'; box.style.marginBottom = '.9rem';
             box.innerHTML = '<div class="sg-pvbadge" id="lab1-sealscan-badge" style="display:none">PREVIEW: not active yet. After the Super Admin switches the seal system on, the seal is scanned here first.</div>' +
                 '<div class="scan-trigger-section" id="lab1-sealscan-trigger"><div class="scan-icon">&#127991;</div><div><h4 style="margin-bottom:.25rem;">Step 1: Snap Photo of the Seal</h4></div></div>' +
                 '<div id="lab1-sealscan-state" style="font-size:.9rem;margin:.4rem 0;"></div>';
+            box.addEventListener('click', (e) => { if (e.target.closest('[data-drop]')) { labSeal.pending = null; applyLabSealUi(); } });
             box.insertAdjacentHTML('afterbegin', '<div class="rc-seg sg-agetoggle" id="lab1-sealscan-age"><button type="button" data-old="0">New sample (with seal)</button><button type="button" data-old="1">Old sample (no seal)</button></div>');
             trig.parentNode.insertBefore(box, trig);
             document.getElementById('lab1-sealscan-trigger').onclick = async () => {
@@ -11309,7 +11329,7 @@ window.skelRows = function (cols, rows) {
                 const r = await SG.askSeal({ title: 'Scan the seal', hint: 'Take a photo of the seal tag. After it is accepted, scan the sample QR.', check: (code) => api().sealClear({ code, kind: 'LAB' }) });
                 if (r && r.ok) { labSeal.pending = r.code; labSeal.bypass = false; applyLabSealUi(); }
             };
-            document.getElementById('lab1-sealscan-age').onclick = (e) => { const b = e.target.closest('button'); if (!b || SG.mode !== 'on') return; labSeal.bypass = b.dataset.old === '1'; labSeal.pending = null; applyLabSealUi(); };
+            document.getElementById('lab1-sealscan-age').onclick = (e) => { const b = e.target.closest('button'); if (!b || SG.mode !== 'on') return; labSeal.bypass = b.dataset.old === '1'; applyLabSealUi(); };
         }
         const st = document.getElementById('lab1-sealscan-state'), sealTrig = document.getElementById('lab1-sealscan-trigger'), age = document.getElementById('lab1-sealscan-age');
         document.getElementById('lab1-sealscan-badge').style.display = prev ? '' : 'none';
@@ -11317,14 +11337,16 @@ window.skelRows = function (cols, rows) {
         box.classList.remove('sg-greyed'); age.style.display = '';
         [...age.children].forEach(b => b.classList.toggle('active', (b.dataset.old === '1') === labSeal.bypass));
         sealTrig.style.display = labSeal.bypass ? 'none' : '';
-        const lock = !labSeal.pending && !labSeal.bypass;
+        const lock = !labSeal.pending && !labSeal.bypass;      // a held seal waits while "Old sample" is chosen
         trig.classList.toggle('sg-locked', lock); sealTrig.classList.toggle('sg-locked', !!labSeal.pending || labSeal.bypass);
-        st.innerHTML = labSeal.pending ? '<b style="color:#34d399">Seal accepted.</b> Now scan the sample QR (Step 2).' : labSeal.bypass ? 'Scan the sample QR of an earlier sample.' : 'The sample QR scanner is locked until the seal is scanned.';
+        st.innerHTML = labSeal.bypass ? 'Scan the sample QR of an earlier sample.' + (labSeal.pending ? ' Your scanned seal is kept for the next new sample.' : '') : labSeal.pending ? '<b style="color:#34d399">Seal accepted.</b> Now scan the sample QR (Step 2).' + DROP : 'The sample QR scanner is locked until the seal is scanned.';
     }
     window.labSealFlow = {
         before: async (plainId) => {
             if (SG.mode !== 'on') { await SG.refresh(); try { applyLabSealUi(); } catch (e) { /* no seal box on this screen */ } }
-            if (canScan() && labSeal.pending) {
+            if (canScan() && labSeal.pending && !labSeal.bypass) {
+                // this sample already has its seal (opened again): go on and keep the scanned seal for the next sample
+                try { const have = await api().sealGate({ qr: plainId }); if (have && have.required && have.ok) { await SG.showVerdict(false, 'SEAL NOT USED', 'This sample already has its seal. Do not leave the new tag on it: it stays accepted for the next new sample.'); return true; } } catch (e) { /* the check below answers */ }
                 const r = await api().sealClear({ code: labSeal.pending, kind: 'LAB', qr: plainId });
                 labSeal.pending = null; applyLabSealUi();
                 if (!r || !r.ok) { const t = SG.verdictText(r && r.verdict, r && r.message); await SG.showVerdict(false, t[0], t[1]); return false; }
@@ -11338,7 +11360,8 @@ window.skelRows = function (cols, rows) {
     };
 
     // ---- Fineness login > Mixing scan: scan the composite seal of a container first (Step 1), then the container QR (links the seal to that sample) ----
-    const mixSeal = { pending: null, bypass: false };
+    const mixSeal = sealHeld('BIOMASS_SEAL_MIX');
+    const DROP = ' <button type="button" class="btn btn-secondary btn-sm" data-drop="1">Scan a different seal</button>';
     window.mixLocked = () => false;                                    // no more "start mixing" lock: the seal is part of every container scan
     function applyMixLock() {
         const trig = document.getElementById('mixscan-trigger'); if (!trig) return;
@@ -11346,12 +11369,13 @@ window.skelRows = function (cols, rows) {
         const live = SG.mode === 'on' && role0() === 'lab1f', prev = SG.mode === 'preview' && role0() === 'lab1f';
         const inp = document.getElementById('mixscan-manual-input'), chk = document.getElementById('btn-mixscan-manual');
         const unlockAll = () => { trig.classList.remove('sg-locked'); if (inp) inp.disabled = false; if (chk) chk.disabled = false; };
-        if (!live && !prev) { if (box) box.remove(); unlockAll(); mixSeal.pending = null; mixSeal.bypass = false; return; }
+        if (!live && !prev) { if (box) box.remove(); unlockAll(); mixSeal.bypass = false; return; }
         if (!box) {
             box = document.createElement('div'); box.id = 'mixscan-sealbox'; box.style.marginBottom = '.9rem';
             box.innerHTML = '<div class="sg-pvbadge" id="mixscan-seal-badge" style="display:none">PREVIEW: not active yet. After the Super Admin switches the seal system on, the seal of each container is scanned here first.</div>' +
                 '<div class="scan-trigger-section" id="mixscan-seal-trigger"><div class="scan-icon">&#127991;</div><div><h4 style="margin-bottom:.25rem;">Step 1: Snap Photo of the Seal</h4></div></div>' +
                 '<div id="mixscan-seal-state" style="font-size:.9rem;margin:.4rem 0;"></div>';
+            box.addEventListener('click', (e) => { if (e.target.closest('[data-drop]')) { mixSeal.pending = null; applyMixLock(); } });
             box.insertAdjacentHTML('afterbegin', '<div class="rc-seg sg-agetoggle" id="mixscan-seal-age"><button type="button" data-old="0">New sample (with seal)</button><button type="button" data-old="1">Old sample (no seal)</button></div>');
             trig.parentNode.insertBefore(box, trig);
             document.getElementById('mixscan-seal-trigger').onclick = async () => {
@@ -11359,7 +11383,7 @@ window.skelRows = function (cols, rows) {
                 const r = await SG.askSeal({ title: 'Scan the seal of the container', hint: 'Take a photo of the seal tag. After it is accepted, scan the container QR.', check: (code) => api().sealClear({ code, kind: 'COMP' }) });
                 if (r && r.ok) { mixSeal.pending = r.code; mixSeal.bypass = false; applyMixLock(); }
             };
-            document.getElementById('mixscan-seal-age').onclick = (e) => { const b = e.target.closest('button'); if (!b || SG.mode !== 'on') return; mixSeal.bypass = b.dataset.old === '1'; mixSeal.pending = null; applyMixLock(); };
+            document.getElementById('mixscan-seal-age').onclick = (e) => { const b = e.target.closest('button'); if (!b || SG.mode !== 'on') return; mixSeal.bypass = b.dataset.old === '1'; applyMixLock(); };
         }
         const st = document.getElementById('mixscan-seal-state'), sealTrig = document.getElementById('mixscan-seal-trigger'), age = document.getElementById('mixscan-seal-age');
         document.getElementById('mixscan-seal-badge').style.display = prev ? '' : 'none';
@@ -11370,7 +11394,7 @@ window.skelRows = function (cols, rows) {
         const lock = !mixSeal.pending && !mixSeal.bypass;
         trig.classList.toggle('sg-locked', lock); if (inp) inp.disabled = lock; if (chk) chk.disabled = lock;
         sealTrig.classList.toggle('sg-locked', !!mixSeal.pending || mixSeal.bypass);
-        st.innerHTML = mixSeal.pending ? '<b style="color:#34d399">Seal accepted.</b> Now scan the container QR (Step 2).' : mixSeal.bypass ? 'Scan the container QR of an earlier sample.' : 'The container QR scanner is locked until the seal is scanned.';
+        st.innerHTML = mixSeal.bypass ? 'Scan the container QR of an earlier sample.' + (mixSeal.pending ? ' Your scanned seal is kept for the next new container.' : '') : mixSeal.pending ? '<b style="color:#34d399">Seal accepted.</b> Now scan the container QR (Step 2).' + DROP : 'The container QR scanner is locked until the seal is scanned.';
     }
     window.mixSealFlow = {
         // before the mixing scan of a container: true = go on, false = stop (a message has been shown)
@@ -11378,7 +11402,16 @@ window.skelRows = function (cols, rows) {
             if (role0() !== 'lab1f') return true;
             if (SG.mode !== 'on') { await SG.refresh(); try { applyMixLock(); } catch (e) { /* no seal box on this screen */ } }
             let g; try { g = await api().sealGate({ qr: plainId, kind: 'COMP' }); } catch (e) { await SG.showVerdict(false, 'NOT ALLOWED', e.message || 'Could not check the seal.'); return false; }
-            if (!g || !g.required || g.ok) { applyMixLock(); return true; }          // earlier sample, cancelled QR, or its seal is already linked
+            if (!g || !g.required || g.ok) {          // no seal needed (replaced by a bottom sample, waived, earlier sample, cancelled) or already linked
+                applyMixLock();
+                if (mixSeal.pending && !mixSeal.bypass) {
+                    // replaced by a bottom sample: the database discards the seal ("Bottom sampled"). Any other reason: the seal is kept.
+                    let d = null; try { d = await api().sealVoidReplaced({ code: mixSeal.pending, qr: plainId }); } catch (e) { /* not installed or no network: keep the seal */ }
+                    if (d && d.ok) { mixSeal.pending = null; applyMixLock(); await SG.showVerdict(false, 'SEAL DISCARDED', 'This container was replaced by a bottom sample. The seal you scanned is discarded: do not use it again. Scan a new seal for the next container.'); }
+                    else await SG.showVerdict(false, 'NO SEAL FOR THIS CONTAINER', 'Do not leave the tag on this container. The scanned seal stays accepted: put it on the next container that needs one.');
+                }
+                return true;
+            }
             if (!mixSeal.pending) { applyMixLock(); await SG.showVerdict(false, 'SEALED CONTAINER', 'This container is sealed. Choose "New sample (with seal)", scan its seal (Step 1), then the container QR.'); return false; }
             const r = await api().sealClear({ code: mixSeal.pending, kind: 'COMP', qr: plainId });
             if (r && r.ok) { mixSeal.pending = null; applyMixLock(); return true; }

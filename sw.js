@@ -1,8 +1,9 @@
 /*
  * Service worker: lets the app be installed on a phone / PC and open again when the connection drops.
  *
- * It ALWAYS asks the network first (revalidating with the server), so a new version published on GitHub reaches every
- * worker the next time they open the app - the saved copy is only a fallback for when there is no connection.
+ * The page itself ALWAYS comes from the network first, so a new version published on GitHub reaches every worker the next
+ * time they open the app. Program files and pictures open from the saved copy at once and are refreshed in the background
+ * (a new ?v= number is a new file and is fetched straight away).
  * It never touches the database: only files from this site are handled, and only GET requests.
  */
 const CACHE = 'biomass-shell-v1';
@@ -35,8 +36,10 @@ self.addEventListener('fetch', function (event) {
     // The ~8 MB offline reader engine keeps its own copy (see moisture-ocr.js): do not store it twice.
     if (/\/lib\/ocr\/(tess-core|tess-worker|eng-b64)\.js$/.test(url.pathname)) return;
 
-    event.respondWith((async function () {
-        try {
+    // program files and pictures: the saved copy at once, refreshed behind the scenes
+    const quick = req.mode !== 'navigate' && !url.searchParams.has('nc') && (url.searchParams.has('v') || /\/(lib|assets|icons)\//.test(url.pathname));
+
+    const fromNetwork = async function () {
             const res = await fetch(req, { cache: 'no-cache' });
             if (res && res.ok) {
                 const copy = res.clone();
@@ -52,6 +55,18 @@ self.addEventListener('fetch', function (event) {
                 }).catch(function () { /* storage full: still fine, we just have no fallback copy */ });
             }
             return res;
+    };
+
+    if (quick) {
+        const fresh = fromNetwork();
+        event.waitUntil(fresh.catch(function () { /* offline: the saved copy is used */ }));
+        event.respondWith(caches.match(req).then(function (hit) { return hit || fresh; }));
+        return;
+    }
+
+    event.respondWith((async function () {
+        try {
+            return await fromNetwork();
         } catch (err) {
             const hit = await caches.match(req) || (req.mode === 'navigate' ? await caches.match('./') : undefined);
             if (hit) return hit;

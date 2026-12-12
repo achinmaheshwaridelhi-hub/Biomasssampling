@@ -1769,7 +1769,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         // ---------------- sheet 2: truck-wise details
         const sd = wb.addWorksheet('Truck-wise details', { views: [{ state: 'frozen', ySplit: 4 }] });
-        const cols = [['S.No.', 7], ['Truck No.', 15], ['Vendor', 34], ['Lot', 10], ['PO No.', 14], ['Gross Wt (kg)', 14], ['Tare Wt (kg)', 14], ['Net Wt (kg)', 14], ['Net Wt (MT)', 12],
+        const cols = [['S.No.', 7], ['Entry date', 13], ['Truck No.', 15], ['Vendor', 34], ['Lot', 10], ['PO No.', 14], ['Gross Wt (kg)', 14], ['Tare Wt (kg)', 14], ['Net Wt (kg)', 14], ['Net Wt (MT)', 12],
                       ['Moisture %', 11], ['TM %', 10], ['ARB GCV (kcal/kg)', 14], ['Fineness %', 11], ['ARB Ash %', 10], ['ARB Sulphur % (Lot-4)', 13], ['ARB VM % (Lot-4)', 12], ['GCV / Ash from', 16], ['Result', 22]];
         sd.mergeCells(1, 1, 1, cols.length);
         Object.assign(sd.getCell(1, 1), { value: `Biomass Procurement — Truck-wise details for ${(res.dateTxt || dmy(res.date))}` });
@@ -1792,13 +1792,13 @@ document.addEventListener('DOMContentLoaded', function() {
             const na = rej ? ('N/A (' + x.acceptance_status + ')') : 'Pending';
             const w = v => Number(v) > 0 ? Number(v) : '-';
             const l4 = isLot4(x.lot);
-            const vals = [i + 1, x.truck_reg_number, x.company_name, lotLabel(x.lot) || '-', x.po_number || '-', w(x.gross_weight), w(x.tare_weight), w(x.net_weight), Number(x.net_weight) > 0 ? Number((Number(x.net_weight) / 1000).toFixed(3)) : '-',
+            const vals = [i + 1, x.entry_date ? dmy(x.entry_date) : '-', x.truck_reg_number, x.company_name, lotLabel(x.lot) || '-', x.po_number || '-', w(x.gross_weight), w(x.tare_weight), w(x.net_weight), Number(x.net_weight) > 0 ? Number((Number(x.net_weight) / 1000).toFixed(3)) : '-',
                           numv(x.moisture_pct) ?? na, numv(x.tm) ?? na, numv(x.gcv) ?? na, numv(x.fineness_value) ?? na, numv(x.ash) ?? na, l4 ? (numv(x.sulphur) ?? na) : '-', l4 ? (numv(x.vm) ?? na) : '-', x.gcv_source || '-',
                           x.acceptance_status === 'CANCELLED' ? ('QR CANCELLED: ' + (x.cancel_reason || '')) : x.acceptance_status];
             vals.forEach((v, k) => {
                 const c = sd.getCell(rr, k + 1); c.value = v; c.border = bd('hair', 'FFD1D5DB');
-                c.alignment = { vertical: 'middle', horizontal: (k === 1 || k === 2) ? 'left' : 'center', wrapText: k === 17 };
-                if (typeof v === 'number' && k >= 5 && k <= 7) c.numFmt = '#,##0.###';
+                c.alignment = { vertical: 'middle', horizontal: (k === 2 || k === 3) ? 'left' : 'center', wrapText: k === 18 };
+                if (typeof v === 'number' && k >= 6 && k <= 8) c.numFmt = '#,##0.###';
                 if (rej) c.fill = fill('FFFEE2E2'); else if (rr % 2 === 0) c.fill = fill('FFF9FAFB');
             });
             rr++;
@@ -1823,20 +1823,20 @@ document.addEventListener('DOMContentLoaded', function() {
         d.header(true);
         const fx = (v, n) => (v === null || v === undefined || v === '') ? null : Number(v).toFixed(n);
         const wt = (v) => Number(v) > 0 ? Number(v).toLocaleString('en-IN', { maximumFractionDigits: 3 }) : '-';
-        const others = [['#', 22], ['Truck No.', 62], ['Lot / PO', 80], ['Gross', 44], ['Tare', 44], ['Net', 44], ['Moist. %', 34], ['TM %', 32], ['GCV', 34], ['Fine. %', 34], ['Ash %', 32], ['Sulph. %', 34], ['VM %', 30], ['GCV/Ash from', 48], ['Result', 66]];
+        const others = [['#', 22], ['Entry date', 46], ['Truck No.', 62], ['Lot / PO', 80], ['Gross', 44], ['Tare', 44], ['Net', 44], ['Moist. %', 34], ['TM %', 32], ['GCV', 34], ['Fine. %', 34], ['Ash %', 32], ['Sulph. %', 34], ['VM %', 30], ['GCV/Ash from', 48], ['Result', 66]];
         const vendorW = d.CW - others.reduce((a, c) => a + c[1], 0);
-        const cols = others.slice(0, 2).map(c => ({ h: c[0], w: c[1], align: c[0] === 'Truck No.' ? 'left' : undefined })).concat([{ h: 'Vendor', w: vendorW, align: 'left' }], others.slice(2).map(c => ({ h: c[0], w: c[1] })));
+        const cols = others.slice(0, 3).map(c => ({ h: c[0], w: c[1], align: c[0] === 'Truck No.' ? 'left' : undefined })).concat([{ h: 'Vendor', w: vendorW, align: 'left' }], others.slice(3).map(c => ({ h: c[0], w: c[1] })));
         const RED = '#C62828', AMBER = '#B45309', GREEN = '#2E7D32';
         const body = rows.map((r, i) => {
             const rej = r.acceptance_status === 'REJECTED' || r.acceptance_status === 'CANCELLED';
             const cell = (v, n) => { const s = fx(v, n); return s !== null ? s : (rej ? { t: 'N/A', color: RED } : { t: 'Pend.', color: AMBER }); };
             const l4 = isLot4(r.lot);
-            return [String(i + 1), { t: r.truck_reg_number + (res.date_to && res.date_to !== res.date && r.entry_date ? ' ' + dmy(r.entry_date) : ''), bold: true }, r.company_name, lotLabel(r.lot) + ' / ' + (r.po_number || '-'),
+            return [String(i + 1), r.entry_date ? dmy(r.entry_date) : '-', { t: r.truck_reg_number, bold: true }, r.company_name, lotLabel(r.lot) + ' / ' + (r.po_number || '-'),
                 wt(r.gross_weight), wt(r.tare_weight), { t: wt(r.net_weight), bold: true },
                 cell(r.moisture_pct, 2), cell(r.tm, 2), cell(r.gcv, 0), cell(r.fineness_value, 2), cell(r.ash, 2), l4 ? cell(r.sulphur, 2) : '-', l4 ? cell(r.vm, 2) : '-', r.gcv_source || '-',
                 r.acceptance_status === 'CANCELLED' ? { t: 'QR CANCELLED' + (r.cancel_reason ? ': ' + r.cancel_reason : ''), color: RED, bold: true } : { t: r.acceptance_status, bold: true, color: rej ? RED : r.acceptance_status === 'ACCEPTED' ? GREEN : AMBER }];
         });
-        d.table(cols, body, { size: 7.4, headFill: '#111827', rowFill: (c, i) => /REJECTED|CANCELLED/.test(String((c[15] && c[15].t) || '')) ? '#FDECEC' : (i % 2 ? '#F6F7FA' : '#FFFFFF') });
+        d.table(cols, body, { size: 7.4, headFill: '#111827', rowFill: (c, i) => /REJECTED|CANCELLED/.test(String((c[16] && c[16].t) || '')) ? '#FDECEC' : (i % 2 ? '#F6F7FA' : '#FFFFFF') });
         d.y += 8;
         d.ensure(14);
         d.pdf.text('Pend. = result not available yet.   N/A = not tested because the truck was rejected.   GCV / Ash come from the composite sample of the day, or from the bottom sample when one was taken.', d.M, d.y, { size: 7.2, color: '#6B7280' });
@@ -8440,7 +8440,8 @@ document.addEventListener('DOMContentLoaded', function() {
             </div>
 
             <div class="sxd-sec"><h5>Weighment</h5>
-                <div class="sxd-kv">${kv('Gross (kg)', wt(t.gross_weight))}${kv('Final / tare (kg)', wt(t.tare_weight))}${kv('Net (kg)', wt(t.net_weight))}</div></div>
+                <div class="sxd-kv">${kv('Gross (kg)', wt(t.gross_weight))}${kv('Final / tare (kg)', wt(t.tare_weight))}${kv('Net (kg)', wt(t.net_weight))}</div>
+                <div class="sx-btnrow">${btn('edit-weigh', 'Edit weighment', 'btn-primary')}</div></div>
 
             <div class="sxd-sec"><h5>Lab 1 results</h5>
                 <div class="sxd-kv">${kv('Moisture %', sxF(l.moisture_pct, 3))}${kv('Fineness %', sxF(l.fineness_value, 2))}${kv('Fineness weights (kg)', l.fineness_initial_weight ? `${esc(l.fineness_initial_weight)} &rarr; ${esc(l.fineness_final_weight)}` : '')}${kv('Tested', esc(l.tested_at || ''))}${kv('Scanned for mixing', d.mixing_scanned ? 'yes' : 'no')}</div>
@@ -8511,6 +8512,20 @@ document.addEventListener('DOMContentLoaded', function() {
         const sample = { sample1_barcode_id: t.sample1_barcode_id, truck_reg_number: t.truck_reg_number, mixing_code: t.daily_group_code, entry_date: t.entry_date, truck_id: t.truck_id,
             kind: 'TRUCK_SAMPLE', moisture_pct: l.moisture_pct, fineness_value: l.fineness_value, fineness_initial_weight: l.fineness_initial_weight, fineness_final_weight: l.fineness_final_weight };
         if (act === 'edit-reg') return superEditRegistration(d);
+        if (act === 'edit-weigh') {
+            const rej = !!t.cancel_status || d.status === 'REJECTED';
+            const cur = (v) => Number(v) > 0 ? Number(v) : '';
+            const fields = [{ id: 'g', label: 'Gross weight (kg)', value: cur(t.gross_weight), hint: 'empty = not weighed' }];
+            if (!rej) fields.push({ id: 't', label: 'Final / tare weight (kg)', value: cur(t.tare_weight), hint: 'empty = not weighed' });
+            return openSuperEdit('Edit the weighment', `Truck <b>${esc(t.truck_reg_number)}</b>. Net = gross &minus; tare is recalculated. ${rej ? 'This truck is rejected / cancelled: its final weight is always the same as the gross weight (net 0).' : ''} The old and new values are recorded in the audit log.`, fields,
+                async (v, why) => {
+                    const g = Number(v.g || 0), tw = Number(v.t || 0);
+                    if (!(g >= 0) || !(tw >= 0)) throw new Error('A weight cannot be negative.');
+                    if (!rej && tw > 0 && !(g > tw)) throw new Error('The gross weight must be more than the tare weight.');
+                    const r = await window.BiomassAPI.updateWeighment(t.truck_id, g, tw, why);
+                    if (!r || r.success === false) throw new Error((r && r.message) || 'The weights were not saved.');
+                });
+        }
         if (act === 'feed-lab1') return superEditLab1(sample);
         if (act === 'print-qr') return superPrintSample(sample);
         if (act === 'png-qr') return superDownloadSample(sample);
@@ -9985,6 +10000,27 @@ document.addEventListener('DOMContentLoaded', function() {
             });
     };
 
+    // seal numbers of one sample: the test seal (on the sample) and the composite / mixing seal (on the container)
+    async function inspectorSeals(sample) {
+        const r = await window.BiomassAPI.adminSealRegister({ q: sample, limit: 20 });
+        if (!r || !r.success) throw new Error((r && r.message) || 'The seals could not be loaded.');
+        const rows = (r.rows || []).filter(x => x.sample === sample);
+        const text = (kind) => {
+            const x = rows.filter(y => y.kind === kind).sort((a, b) => (a.status === 'USED' ? 0 : 1) - (b.status === 'USED' ? 0 : 1));
+            return x.length ? x.map(y => y.serial + (y.status === 'USED' ? '' : y.status === 'VOIDED' ? ' (discarded' + (y.void_reason ? ': ' + y.void_reason : '') + ')' : ' (scanned, not linked)')).join(', ') : 'none';
+        };
+        return { lab: text('LAB'), comp: text('COMP') };
+    }
+    async function inspectorShowSeals() {
+        for (const el of Array.from(document.querySelectorAll('#inspector-result-content [data-seals-of]'))) {
+            try {
+                const s = await inspectorSeals(el.dataset.sealsOf);
+                el.innerHTML = el.dataset.short ? `sample seal <b>${esc(s.lab)}</b>, composite seal <b>${esc(s.comp)}</b>`
+                    : `<strong>Seal no. (sample QR):</strong> ${esc(s.lab)}<br><strong>Seal no. (composite QR):</strong> ${esc(s.comp)}`;
+            } catch (e) { el.textContent = 'Seal numbers not available: ' + (e.message || e); }
+        }
+    }
+
     async function lookupInspectorBarcode(barcode) {
         if (!barcode) {
             alert('Please scan, upload, or type a QR.');
@@ -10078,6 +10114,7 @@ document.addEventListener('DOMContentLoaded', function() {
                             INTAKE SAMPLE 1 BARCODE: ${esc(res.truck.sample1_barcode_id || res.barcode_id)}
                         </div>
                         <div style="font-size: 0.9rem; line-height: 1.6; color: var(--text-muted);">
+                            <span data-seals-of="${esc(res.truck.sample1_barcode_id || res.barcode_id)}">Loading seal numbers...</span><br>
                             <strong>Truck ID:</strong> ${esc(res.truck.truck_id)}<br>
                             <strong>Supplier Name:</strong> ${esc(res.truck.company_name)}<br>
                             <strong>Daily Mixing Group Code:</strong> <span class="badge badge-complete" style="font-size: 0.85rem;">${esc(res.truck.daily_group_code || 'N/A')}</span><br>
@@ -10093,7 +10130,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         ${compositeHtml}
                     `;
                 } else if (res.type === 'composite') {
-                    let trucksHtml = res.matching_trucks.map(t => `• ${esc(t.truck_id)} (${esc(t.truck_reg_number)})`).join('<br>');
+                    let trucksHtml = res.matching_trucks.map(t => `• ${esc(t.truck_id)} (${esc(t.truck_reg_number)})` + (t.sample1_barcode_id ? ` &mdash; <span data-seals-of="${esc(t.sample1_barcode_id)}" data-short="1">seals...</span>` : '')).join('<br>');
                     
                     let lab2ResultsHtml = '';
                     inspectorLastBatch = res.batch;
@@ -10142,6 +10179,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         ${lab2ResultsHtml}
                     `;
                 }
+                inspectorShowSeals();
             } else {
                 alert('Inspection failed: ' + res.message);
             }
